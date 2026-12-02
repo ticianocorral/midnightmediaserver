@@ -146,7 +146,8 @@ class CacheRotas:
     def _get_api_cache_manager(self, path, params):
         """GET /api/cache-manager"""
         try:
-            movies = cached_all_movies(so_infantil=self._so_infantil())
+            movies = cached_all_movies(so_infantil=self._so_infantil(),
+                                       categoria=None)
             # Um unico SELECT para o primeiro video de cada pasta. Antes eram
             # 1 a 2 conexoes SQLite (com 3 PRAGMAs) por filme a cada abertura
             # do app: 5.000 filmes = ate 10 mil conexoes.
@@ -508,6 +509,7 @@ class CacheRotas:
             # Contagens com a mesma definição das páginas A-Z e Séries —
             # a home espelha exatamente o que o usuário vê ao clicar.
             "movies": cached_movie_count(so_infantil),
+            "shows": cached_movie_count(so_infantil, "shows"),
             "series": cached_series_count(so_infantil),
             "files": files,
             "usage": usage,

@@ -57,25 +57,25 @@
   "admin": 400,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 400
  },
  "/api/generos/create": {
   "admin": 400,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 400
  },
  "/api/generos/delete": {
   "admin": 400,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 400
  },
  "/api/generos/renomear": {
   "admin": 400,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 400
  },
  "/api/infantil/marcar": {
   "admin": 400,
@@ -129,7 +129,7 @@
   "admin": 400,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 400
  },
  "/api/scrape/capa": {
   "admin": 400,

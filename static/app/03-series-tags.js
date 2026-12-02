@@ -38,9 +38,9 @@
       const isAdmin = _me && _me.role === 'admin';
       const totalEps = serie.temporadas.reduce((n, t) => n + t.episodios.length, 0);
       document.getElementById('heroDesc').innerHTML =
-        (isAdmin ? '<span class="colecao-acoes">'
-          + switchInfantilHtml(seriePath, serie.infantil, 'Perfil infantil',
-                               'vale para a série inteira: todas as temporadas e episódios')
+        ((isAdmin || podeEditarTitulos()) ? '<span class="colecao-acoes">'
+          + (isAdmin ? switchInfantilHtml(seriePath, serie.infantil, 'Perfil infantil',
+                               'vale para a série inteira: todas as temporadas e episódios') : '')
           + pillCapaHtml(seriePath, serie.name)
           + '</span>' : '')
         + '<svg class="icon-svg"><use href="#i-tv"></use></svg> '
@@ -316,7 +316,7 @@
       document.getElementById('generoBcNome').textContent = gen.name;
       document.getElementById('heroTitle').innerHTML =
         '<svg class="icon-svg"><use href="#i-layers"></use></svg> ' + escHtml(gen.name);
-      const isAdmin = _me && _me.role === 'admin';
+      const isAdmin = podeEditarTitulos();
       document.getElementById('heroDesc').innerHTML =
         (isAdmin ? '<span class="colecao-acoes">'
           + '<button class="colecao-acao-btn"' + attrAcao('openGeneroRenomear', [gen.id, gen.name]) + '>'
@@ -430,6 +430,7 @@
             .forEach(gid => _invalidateCache('/api/genero?id=' + gid));
           _invalidateCache('/api/genres');
           _invalidateCache('/api/all-movies');
+        _invalidateCache('/api/all-shows');
         } else showToast('Erro: ' + (data.error || 'falha'), 'error');
       }).catch(() => showToast('Erro ao salvar tags', 'error'));
     }
@@ -558,6 +559,7 @@
         if (estado) estado.textContent = data.on ? 'Sim' : 'Não';
         showToast((data.on ? '👶 No perfil infantil' : 'Fora do perfil infantil'), 'success');
         _invalidateCache('/api/all-movies');
+        _invalidateCache('/api/all-shows');
         _invalidateCache('/api/recent-movies');
         _invalidateCache('/api/genres');
         _invalidateCache('/api/series');

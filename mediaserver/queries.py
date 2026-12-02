@@ -9,7 +9,8 @@ from pathlib import Path
 from .config import (
     IMAGE_EXTENSIONS, SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS,
 )
-from .db import get_db, like_prefix, perfil_atual
+from .db import (em_pasta_kids, get_db, like_prefix, perfil_atual,
+                 sql_em_pasta_kids, sql_em_pasta_shows)
 from .nfo import _fetch_nfo
 
 def _assistidos_alvo(conn):
@@ -47,8 +48,10 @@ def cached_list_directory(path, so_infantil=False):
     # Os filtros são SQL fixo (nada de input interpolado). O prefixo via
     # substr/length evita o LIKE, que trataria "_" e "%" de nomes reais como
     # curinga.
-    filtro_folder = ""
-    filtro_file = ""
+    # Fora do perfil infantil a pasta kids (e tudo nela) some.
+    filtro_folder = f" AND NOT {sql_em_pasta_kids('f.path')}"
+    filtro_file = _filtro_infantil_sql(
+        so_infantil, "fi.folder_path || '/' || fi.name")
     if so_infantil:
         # As três cláusulas vão num EXISTS só (OR): pasta marcada, pasta
         # DENTRO de uma marcada (temporada da série) ou pasta ACIMA de algo
@@ -60,8 +63,6 @@ def cached_list_directory(path, so_infantil=False):
             "                   AND substr(f.path, length(ii.alvo) + 1, 1) = '/')"
             "               OR (substr(ii.alvo, 1, length(f.path)) = f.path"
             "                   AND substr(ii.alvo, length(f.path) + 1, 1) = '/'))")
-        filtro_file = _filtro_infantil_sql(
-            so_infantil, "fi.folder_path || '/' || fi.name")
 
     # Get folders
     folder_rows = conn.execute(
@@ -378,14 +379,24 @@ def _filtro_infantil_sql(so_infantil, expressao_alvo):
     da temporada). O prefixo é comparado com substr/length para "_" e "%" de
     nomes reais não virarem curinga."""
     if not so_infantil:
-        return ""
+        # Fora do perfil infantil, o que está na pasta kids não aparece.
+        return f" AND NOT {sql_em_pasta_kids(expressao_alvo)}"
     return (f" AND EXISTS (SELECT 1 FROM infantil_filmes ii"
             f" WHERE ii.alvo = {expressao_alvo}"
             f"    OR substr({expressao_alvo}, 1, length(ii.alvo)) = ii.alvo"
             f"       AND substr({expressao_alvo}, length(ii.alvo) + 1, 1) = '/')")
 
 
-def cached_all_movies(so_infantil=False):
+def _filtro_categoria_sql(categoria, expressao):
+    """Separa Filmes de Shows pelo caminho. `categoria` None = sem separar."""
+    if categoria == "shows":
+        return f" AND {sql_em_pasta_shows(expressao)}"
+    if categoria == "filmes":
+        return f" AND NOT {sql_em_pasta_shows(expressao)}"
+    return ""
+
+
+def cached_all_movies(so_infantil=False, categoria="filmes"):
     """Return all movie folders sorted A-Z, with poster and title.
 
     Filmes soltos (arquivo de vídeo direto na raiz da fonte ou dentro de um
@@ -396,9 +407,11 @@ def cached_all_movies(so_infantil=False):
     Com `so_infantil`, só entram os filmes marcados para o perfil infantil.
     """
     conn = get_db()
-    filtro_filme = _filtro_infantil_sql(so_infantil, "f.path")
-    filtro_solto = _filtro_infantil_sql(
+    filtro_filme = (_filtro_infantil_sql(so_infantil, "f.path")
+                    + _filtro_categoria_sql(categoria, "f.path"))
+    filtro_solto = (_filtro_infantil_sql(
         so_infantil, "fo.path || '/' || fi.name")
+        + _filtro_categoria_sql(categoria, "fo.path"))
     rows = conn.execute(
         f"""SELECT f.*, m.title FROM folders f
            LEFT JOIN movie_meta m ON m.folder_path = f.path
@@ -446,7 +459,7 @@ def cached_all_movies(so_infantil=False):
     return results
 
 
-def cached_movie_count(so_infantil=False):
+def cached_movie_count(so_infantil=False, categoria="filmes"):
     """Quantos filmes a página A-Z vai listar.
 
     Contar só "folders has_video=1" somava séries e temporadas junto — a home
@@ -455,9 +468,11 @@ def cached_movie_count(so_infantil=False):
     """
     conn = get_db()
     try:
-        filtro_filme = _filtro_infantil_sql(so_infantil, "f.path")
-        filtro_solto = _filtro_infantil_sql(
+        filtro_filme = (_filtro_infantil_sql(so_infantil, "f.path")
+                        + _filtro_categoria_sql(categoria, "f.path"))
+        filtro_solto = (_filtro_infantil_sql(
             so_infantil, "fo.path || '/' || fi.name")
+            + _filtro_categoria_sql(categoria, "fo.path"))
         total = conn.execute(
             f"SELECT COUNT(*) c FROM folders f "
             f"WHERE f.has_video = 1 AND f.tipo = 'filme'{filtro_filme}"
@@ -577,6 +592,8 @@ def cached_collection_movies(key, so_infantil=False):
     for row in rows:
         if so_infantil and row["path"] not in infantis:
             continue
+        if not so_infantil and em_pasta_kids(row["path"]):
+            continue
         filmes.append({
             "path": row["path"],
             "name": row["name"],
@@ -672,6 +689,17 @@ def cached_all_collections(so_infantil=False):
         for r in rows:
             capa = _colecao_capa(conn, r["id"])
             total = r["total"]
+            if not so_infantil:
+                total = conn.execute(
+                    f"""SELECT COUNT(DISTINCT f.path) AS c FROM colecoes_filmes cf
+                       JOIN folders f ON f.path = cf.folder_path
+                       WHERE cf.colecao_id = ?
+                         AND NOT {sql_em_pasta_kids('f.path')}""",
+                    (r["id"],)).fetchone()["c"]
+                if total == 0 and r["total"] > 0:
+                    continue   # coleção só de filmes da pasta kids
+                if capa and em_pasta_kids(capa):
+                    capa = None
             if so_infantil:
                 total = conn.execute(
                     """SELECT COUNT(DISTINCT f.path) AS c FROM colecoes_filmes cf
@@ -784,7 +812,7 @@ def cached_generos(so_infantil=False):
             filtro_inf = (" AND EXISTS (SELECT 1 FROM infantil_filmes ii "
                           "WHERE ii.alvo = gf.alvo)")
         else:
-            filtro_inf = ""
+            filtro_inf = f" AND NOT {sql_em_pasta_kids('gf.alvo')}"
         saida = []
         for r in rows:
             total = conn.execute(
@@ -796,8 +824,10 @@ def cached_generos(so_infantil=False):
                                      WHERE fi.folder_path || '/' || fi.name = {filtro_alvo}
                                      AND fi.file_type = 'video'))""",
                 (r["id"],)).fetchone()["c"]
-            if so_infantil and total == 0:
-                continue
+            if total == 0 and (so_infantil or conn.execute(
+                    "SELECT 1 FROM generos_filmes WHERE genero_id=? LIMIT 1",
+                    (r["id"],)).fetchone()):
+                continue   # sem filme visível (só tinha da pasta kids)
             saida.append({"id": r["id"], "nome": r["nome"], "total": total})
     finally:
         conn.close()
@@ -817,11 +847,11 @@ def cached_generos_de(alvo):
 
 # ── Gêneros do NFO (filtro por gênero, separado das tags) ─────
 
-def generos_principais(bruto, limite=2):
+def generos_principais(bruto, limite=1):
     """Os `limite` primeiros gêneros do NFO de um filme, sem repetir.
 
-    O NFO costuma listar vários gêneros; o filme é classificado só pelos dois
-    primeiros (a ordem do NFO manda), para não aparecer em dez listas.
+    O NFO costuma listar vários gêneros; o filme é classificado só pelo primeiro
+    (a ordem do NFO manda), para não aparecer em dez listas.
     """
     try:
         lista = json.loads(bruto) if bruto else []
@@ -850,6 +880,8 @@ def _filmes_por_genero_nfo(conn, so_infantil=False):
     for r in rows:
         if so_infantil and not _e_infantil(conn, r["alvo"]):
             continue
+        if not so_infantil and em_pasta_kids(r["alvo"]):
+            continue
         for nome in generos_principais(r["genres"]):
             g = grupos.setdefault(nome.casefold(), {"nome": nome, "alvos": []})
             g["alvos"].append(r["alvo"])
@@ -869,7 +901,7 @@ def cached_generos_nfo(so_infantil=False):
 
 
 def cached_genero_nfo_filmes(nome, so_infantil=False):
-    """Os filmes cujo gênero principal (1º ou 2º do NFO) é `nome`."""
+    """Os filmes cujo gênero principal (o 1º do NFO) é `nome`."""
     conn = get_db()
     try:
         grupo = _filmes_por_genero_nfo(conn, so_infantil).get(" ".join(str(nome).split()).casefold())
@@ -927,6 +959,8 @@ def cached_genero_filmes(genero_id, so_infantil=False):
         filmes = [e for e in (_entrada_de_filme(conn, a) for a in alvos) if e]
         if so_infantil:
             filmes = [e for e in filmes if e["infantil"]]
+        else:
+            filmes = [e for e in filmes if not em_pasta_kids(e["path"])]
     finally:
         conn.close()
     filmes.sort(key=lambda m: (m.get("title") or "").lower())
@@ -975,7 +1009,7 @@ def cached_series_list(so_infantil=False):
     """Todas as séries do acervo, para a listagem própria delas."""
     conn = get_db()
     try:
-        filtro_inf = ""
+        filtro_inf = f" AND NOT {sql_em_pasta_kids('f.path')}"
         if so_infantil:
             filtro_inf = (" AND EXISTS (SELECT 1 FROM infantil_filmes ii "
                           "WHERE ii.alvo = f.path)")

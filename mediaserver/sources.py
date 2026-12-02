@@ -204,6 +204,8 @@ def add_source(name, raw_root, aceitar_pasta=False):
                 f"como acervo: o que estiver nela (filmes soltos ou uma pasta por "
                 f"filme) entra no catalogo.")
         catalog = root
+    else:
+        _localfs.criar_pastas_padrao(catalog)
     descended = catalog != root
     root = catalog
 

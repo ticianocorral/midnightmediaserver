@@ -115,7 +115,7 @@
     const salvo = localStorage.getItem('fonteFiltro');
     if (salvo === 'local' || salvo === 'nuvem' || salvo === 'offline') _fonteFiltro = salvo;
   } catch (e) { /* sem storage */ }
-  const _ROTAS_FILTRAVEIS = ['/api/search', '/api/all-movies', '/api/recent-movies',
+  const _ROTAS_FILTRAVEIS = ['/api/search', '/api/all-movies', '/api/all-shows', '/api/recent-movies',
     '/api/continue-watching', '/api/series', '/api/collection?', '/api/genero?', '/api/genero-nfo?'];
 
   function _filtrarFonte(url, data) {
@@ -407,7 +407,7 @@
       cachedFetch('/api/generos'),
       cachedFetch('/api/generos-nfo').catch(() => [])
     ]).then(([generos, generosNfo]) => {
-      const isAdmin = _me && _me.role === 'admin';
+      const isAdmin = podeEditarTitulos();
       let html = '';
       html += '<div class="sidebar-source-label"><svg class="icon-svg">'
         + '<use href="#i-layers"></use></svg> Tags'

@@ -373,10 +373,10 @@
 
           <div class="movie-info-actions">
             ${switchAssistidoHtml(folderPath, !!detail.watched)}
-            ${(_me && _me.role === 'admin')
+            ${podeEditarTitulos()
                 ? pillTagsHtml(folderPath, titleClean, detail.tags)
                 : ''}
-            ${(_me && _me.role === 'admin' && isLocalPath(folderPath))
+            ${(podeEditarTitulos() && isLocalPath(folderPath))
                 ? pillCapaHtml(folderPath, titleClean)
                 : ''}
             ${(_me && _me.role === 'admin')

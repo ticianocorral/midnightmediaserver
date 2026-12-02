@@ -15,6 +15,8 @@ class AdminRotas:
     def _get_api_scrape_status(self, path, params):
         """GET /api/scrape/status"""
         _, total = _scraper.listar_pendentes(limite=1)
+        if self._so_infantil():
+            total = 0   # a contagem do acervo inteiro não é do perfil infantil
         self._send_json({"configurado": _scraper.configurado(), "pendentes": total})
         return
 
@@ -30,6 +32,8 @@ class AdminRotas:
         query = params.get("q", [""])[0].strip() or None
         if not folder_path:
             self._send_error("Missing 'path' parameter", 400)
+            return
+        if self._infantil_fora(folder_path):
             return
         nome_pasta = folder_path.rstrip("/").rsplit("/", 1)[-1]
         candidatos, erro = _scraper.buscar_candidatos(
@@ -47,6 +51,8 @@ class AdminRotas:
             tmdb_id = 0
         if not folder_path or not tmdb_id:
             self._send_error("Missing 'path' or 'tmdb_id'", 400)
+            return
+        if self._infantil_fora(folder_path):
             return
         idioma = params.get("idioma", [""])[0]
         if self._tipo_da_pasta(folder_path) == "serie":
@@ -72,6 +78,8 @@ class AdminRotas:
         except ValueError:
             tmdb_id = 0
         folder_path = params.get("path", [""])[0]
+        if folder_path and self._infantil_fora(folder_path):
+            return
         tipo = self._tipo_da_pasta(folder_path) if folder_path else "filme"
         capas, erro = (_scraper.listar_capas(tmdb_id, tipo, params.get("idioma", [""])[0])
                        if tmdb_id else ([], "Filme não informado."))

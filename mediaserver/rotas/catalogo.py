@@ -4,6 +4,8 @@ Metodos _get_<caminho> chamados pela tabela de rotas do MediaServerHandler (hand
 """
 
 from ..db import (
+    em_pasta_kids,
+    sql_em_pasta_kids,
     partir_caminho,
     get_db,
     perfil_atual,
@@ -91,7 +93,7 @@ class CatalogoRotas:
             limit = min(int(params.get("limit", ["50"])[0]), 200)
         except (ValueError, IndexError):
             pass
-        filtro_inf = ""
+        filtro_inf = f" AND NOT {sql_em_pasta_kids('folders.path')}"
         if self._so_infantil():
             filtro_inf = (" AND EXISTS (SELECT 1 FROM infantil_filmes ii "
                           "WHERE ii.alvo = folders.path)")
@@ -156,6 +158,8 @@ class CatalogoRotas:
             # Perfil infantil: a home nao mostra progresso de fora do
             # perfil (mesma regra que o /api/stream aplica pra tocar).
             if so_infantil and not self._permitido_infantil(p_path):
+                continue
+            if not so_infantil and em_pasta_kids(p_path):
                 continue
             pasta = conn.execute(
                 "SELECT path, name, tipo, parent FROM folders WHERE path=?",
@@ -393,5 +397,13 @@ class CatalogoRotas:
     def _get_api_all_movies(self, path, params):
         """GET /api/all-movies"""
         results = cached_all_movies(so_infantil=self._so_infantil())
+        self._send_json(results)
+        return
+
+    # API: Shows A-Z (mesma listagem dos filmes, só o que vive na pasta shows)
+    def _get_api_all_shows(self, path, params):
+        """GET /api/all-shows"""
+        results = cached_all_movies(so_infantil=self._so_infantil(),
+                                    categoria="shows")
         self._send_json(results)
         return

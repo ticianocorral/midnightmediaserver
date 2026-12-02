@@ -120,6 +120,30 @@ def listar_remotes():
     return saida, None
 
 
+def _criar_pastas_padrao(destino):
+    """Cria na nuvem as pastas padrão (movies, tv shows, kids/...) que faltam.
+
+    Melhor esforço: em bucket (S3/B2) pasta vazia nem existe, e qualquer falha
+    aqui não pode impedir a conexão. Compara sem caixa e usa a grafia que já
+    existe."""
+    from .localfs import PASTAS_PADRAO
+
+    def _junta(base, nome):
+        return base + nome if base.endswith(":") or base.endswith("/") else base + "/" + nome
+
+    for rel in PASTAS_PADRAO:
+        atual = destino
+        for nome in rel.split("/"):
+            code, out, _ = _run(["lsf", "--dirs-only", atual], timeout=60)
+            if code != 0:
+                return
+            reais = [l.strip().rstrip("/") for l in out.splitlines() if l.strip()]
+            real = next((r for r in reais if r.lower() == nome.lower()), None)
+            atual = _junta(atual, real or nome)
+            if real is None and _run(["mkdir", atual], timeout=60)[0] != 0:
+                return
+
+
 def conectar(remote, pasta):
     """Aponta o app para um remote existente. Devolve (dict, erro)."""
     remote = (remote or "").strip().rstrip(":")
@@ -138,6 +162,7 @@ def conectar(remote, pasta):
         return None, (f"O remote respondeu com erro ao listar: {detalhe}. "
                       "Confira as credenciais dele no rclone.")
     _gravar({"remote": remote, "pasta": pasta})
+    _criar_pastas_padrao(destino)
     reset_nuvem_cache()
     return {"remote": remote, "pasta": pasta}, None
 

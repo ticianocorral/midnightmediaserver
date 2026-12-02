@@ -79,3 +79,15 @@ def test_scan_progress_nao_mostra_titulos_ao_infantil(admin, infantil):
         adm = admin.get("/api/scan-progress").json
     assert crianca["movie_current"] == "" and crianca["source_current"] == "" and crianca["percent"] == 42
     assert adm["movie_current"] == "Titulo-Secreto"
+
+
+def test_infantil_edita_tags_so_do_que_ele_ve(admin, infantil, usuario):
+    # rotas de edicao abertas ao perfil infantil; chave do TMDB e organizador seguem admin
+    assert infantil.post("/api/generos/create", {"nome": "Desenho"}).status == 200
+    assert infantil.post("/api/scrape/key/set", {"api_key": "x" * 32}).status == 403
+    assert infantil.post("/api/organizar/aplicar", {"itens": [{}]}).status == 403
+    # titulo fora do alcance (nao marcado) -> 403, e o perfil comum continua sem editar
+    assert infantil.post("/api/generos/atribuir", {"alvo": "/Media Server/nao-marcado", "generos": []}).status == 403
+    assert infantil.get("/api/scrape/search?path=%2FMedia%20Server%2Fnao-marcado").status == 403
+    assert infantil.post("/api/scrape/capa", {"path": "/Media Server/nao-marcado"}).status == 403
+    assert usuario.post("/api/generos/create", {"nome": "X"}).status == 403

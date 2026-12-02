@@ -45,6 +45,7 @@ from .config import (
     PUBLIC_PATHS,
     TOKEN_PATHS,
     ADMIN_PATHS,
+    EDICAO_INFANTIL_PATHS,
     ACCOUNT_PATHS,
     SESSION_COOKIE,
     SESSION_MAX_AGE,
@@ -64,6 +65,7 @@ from .paths import (
 from . import keepawake
 from . import prepare
 from .db import (
+    em_pasta_kids,
     partir_caminho,
     get_db,
     perfil_atual,
@@ -418,7 +420,8 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
             return False
 
         if self._has_session():
-            if path in ADMIN_PATHS and not self._is_admin():
+            if (path in ADMIN_PATHS and not self._is_admin()
+                    and not (path in EDICAO_INFANTIL_PATHS and self._so_infantil())):
                 self._send_json(
                     {"status": "error", "error": "Apenas administradores"}, 403)
                 return False
@@ -683,6 +686,8 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         if not folder_path:
             self._send_json({"status": "error", "error": "Faltou path ou tmdb_id"}, 400)
             return
+        if self._infantil_fora(folder_path):
+            return
         if self._tipo_da_pasta(folder_path) == "serie":
             ok, erro, _n = _scraper.aplicar_serie(
                 folder_path, tmdb_id, body.get("idioma"), poster_path=body.get("poster_path"),
@@ -729,6 +734,8 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
             tmdb_id = int(body.get("tmdb_id"))
         except (TypeError, ValueError):
             tmdb_id = 0
+        if self._infantil_fora(folder_path):
+            return
         ok, erro = _scraper.aplicar_capa(folder_path, tmdb_id, str(body.get("poster_path", "")))
         if not ok:
             self._send_json({"status": "error", "error": erro}, 400)
@@ -2216,6 +2223,8 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         if not isinstance(ids, list):
             self._send_json({"status": "error", "error": "Tags inválidas."}, 400)
             return
+        if self._infantil_fora(alvo):
+            return
         conn = get_db()
         try:
             existe = conn.execute(
@@ -2375,7 +2384,16 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         while pasta and pasta != "/":
             alvos.append(pasta)
             pasta = pasta.rsplit("/", 1)[0]
-        return cached_algum_infantil(alvos)
+        # Pasta kids: tudo dentro dela é do perfil infantil, marcado ou não.
+        return em_pasta_kids(caminho) or cached_algum_infantil(alvos)
+
+    def _infantil_fora(self, caminho):
+        """Perfil infantil só edita o que ele pode ver. True (e responde 403)
+        quando o título está fora do alcance; admin e demais perfis passam."""
+        if self._so_infantil() and not self._permitido_infantil(caminho):
+            self._send_json({"status": "error", "error": "Indisponível neste perfil"}, 403)
+            return True
+        return False
 
     def _handle_infantil_marcar(self):
         """Marca/desmarca um filme para o perfil infantil (admin)."""
@@ -2398,6 +2416,12 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
                                  "error": "Filme não encontrado no catálogo."}, 404)
                 return
             on = bool(body.get("on"))
+            if em_pasta_kids(alvo):
+                # Dentro da pasta kids já é infantil (e só infantil): não há o
+                # que marcar ou desmarcar, e desmarcar sumiria até o próximo scan.
+                self._send_json({"status": "ok", "on": True,
+                                 "message": "Está na pasta kids: já é do perfil infantil."})
+                return
             if on:
                 conn.execute("INSERT OR IGNORE INTO infantil_filmes (alvo) VALUES (?)",
                              (alvo,))
@@ -2767,6 +2791,7 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         "/api/movie-detail": "_get_api_movie_detail",
         "/api/search": "_get_api_search",
         "/api/all-movies": "_get_api_all_movies",
+        "/api/all-shows": "_get_api_all_shows",
         "/api/stream": "_get_api_stream",
         "/api/prepared": "_get_api_prepared",
         "/api/prepare-status": "_get_api_prepare_status",

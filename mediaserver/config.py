@@ -197,6 +197,17 @@ ADMIN_PATHS = frozenset({
     "/api/organizar/desfazer", "/api/organizar/historico",
 })
 
+# Subconjunto de ADMIN_PATHS que o perfil infantil tambem pode usar: editar as
+# tags (generos do app) e os metadados (capa e sinopse) dos titulos DELE. As
+# rotas por titulo conferem na hora se o titulo e permitido ao perfil
+# (handler._infantil_fora). Chave do TMDB, organizador e o resto seguem admin.
+EDICAO_INFANTIL_PATHS = frozenset({
+    "/api/generos/create", "/api/generos/delete", "/api/generos/atribuir",
+    "/api/generos/renomear",
+    "/api/scrape/status", "/api/scrape/search", "/api/scrape/preview", "/api/scrape/capas",
+    "/api/scrape/apply", "/api/scrape/capa",
+})
+
 # ── Sessao e contas ──────────────────────────────────────────
 SESSION_COOKIE = "ms_session"
 SESSION_MAX_AGE = 90 * 24 * 3600     # 90 dias por dispositivo

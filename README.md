@@ -70,15 +70,20 @@ Acervo/
 │       ├── Filme (2024).mkv
 │       ├── poster.jpg
 │       └── Filme (2024).nfo
+├── shows/
+│   └── Show (2024)/
+│       └── Show (2024).mkv
 └── tv shows/
     └── Série/
         ├── S01/S01E01.mkv
         └── S02/S02E01.mkv
 ```
 
+Para o perfil infantil, crie uma pasta `kids/` na raiz do acervo, com o mesmo formato por dentro (`kids/movies/`, `kids/shows/` e `kids/tv shows/`). Tudo que estiver nela aparece **só** no perfil infantil e some dos demais — sem marcar nada. Rode 🔄 **Atualizar** depois de mover.
+
 Pastas intermediárias e arquivos soltos também funcionam. Não tem a estrutura? Use **⚙️ Ajustes › Organizar e metadados** (precisa de uma chave gratuita do TMDB, guardada só neste computador): nada muda até você confirmar e tudo fica no histórico para desfazer. Nunca sobrescreve nem apaga arquivos.
 
-Tags, coleções e perfil infantil são criados na interface, não por pastas.
+Tags e coleções são criadas na interface; o perfil infantil também pode marcar filmes pela interface, além da pasta `kids/`.
 
 ---
 
@@ -119,15 +124,6 @@ MIT — veja [LICENSE](LICENSE). Histórico completo no changelog do próprio ap
 
 ## 📋 Changelog
 
-### Em desenvolvimento (depois da v1.29.6)
-
-- Filtro **Todas / Locais / Nuvem** no menu lateral e filtro **Offline** separado do Local
-- Botão **Baixar** na ficha do filme da nuvem
-- Gêneros mostram os 4 com mais filmes e expandem de 8 em 8
-- Estados vazios avisam quando o filtro Local/Nuvem/Offline esvazia a tela
-- `.nfo` da nuvem com acento decomposto (B2) volta a ser lido
-- "Cache offline" renomeado para **Downloads offline** em Ajustes e na home
-
 ### v1.29.6 — Editor de capa e sinopse em uma tela só
 
 - O melhor resultado já vem escolhido: clique na capa, escolha a sinopse e salve
@@ -145,7 +141,13 @@ MIT — veja [LICENSE](LICENSE). Histórico completo no changelog do próprio ap
 - Downloads offline: fila no servidor com andamento (continua com a janela fechada), filtros Offline/Online, baixar vários filmes e tamanho de cada um
 
 - Séries também baixam para offline: episódio avulso, temporada inteira ou a série toda (na janela e na tela da série)
-
+- Nova categoria **Shows**: pasta `shows/` (e `kids/shows/`) no acervo, item no menu lateral e contador na home; comporta-se como Filmes e sai da lista de Filmes; as pastas são criadas no cadastro do HD/nuvem
+- Filtro **Todas / Locais / Nuvem** no menu lateral e filtro **Offline** separado do Local
+- Botão **Baixar** na ficha do filme da nuvem
+- Gêneros mostram os 4 com mais filmes e expandem de 8 em 8
+- Estados vazios avisam quando o filtro Local/Nuvem/Offline esvazia a tela
+- `.nfo` da nuvem com acento decomposto (B2) volta a ser lido
+- "Cache offline" renomeado para **Downloads offline** em Ajustes e na home
 
 ### v1.29.5 — Baixar metadado e capa na ficha, metadado some ao apagar o .nfo e legenda nova na TV
 

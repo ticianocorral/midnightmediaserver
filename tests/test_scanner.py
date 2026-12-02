@@ -244,3 +244,81 @@ def test_nfo_da_nuvem_e_lido_pela_pasta_com_filtro_em_nfc():
     filtro = args[args.index("--include") + 1]
     assert filtro == "/" + unicodedata.normalize("NFC", "Última \\[Sexta\\] (1993).nfo")
     assert not args[-1].endswith(".nfo")
+
+
+def test_pasta_kids_vira_infantil_e_some_dos_outros(tmp_path, home):
+    from mediaserver import queries
+    raiz = tmp_path / "HD2" / "Media Server"
+    _arq(raiz / "movies" / "Adulto (2000)" / "Adulto (2000).mkv")
+    _arq(raiz / "kids" / "movies" / "Frozen (2013)" / "Frozen (2013).mkv")
+    _arq(raiz / "kids" / "tv shows" / "Bluey" / "S01" / "S01E01.mkv")
+    _arq(raiz / "kids" / "tv shows" / "Bluey" / "S01" / "S01E02.mkv")
+    src, err = sources.add_source("HD2", str(raiz.parent))
+    assert not err, err
+    scanner.scan_all()
+
+    tipos = {r["path"].rsplit("/", 1)[-1]: r["tipo"] for r in _consulta(
+        "SELECT path, tipo FROM folders WHERE path LIKE '%/kids/%'")}
+    assert tipos["Bluey"] == "serie" and tipos["S01"] == "temporada"
+    assert tipos["Frozen (2013)"] == "filme"
+
+    infantil = {r["alvo"] for r in _consulta("SELECT alvo FROM infantil_filmes")}
+    assert {a.rsplit("/", 1)[-1] for a in infantil if "/kids/" in a} == {"Frozen (2013)", "Bluey"}
+    assert not any(a.endswith("/Adulto (2000)") for a in infantil)
+
+    kids = {m["name"] for m in queries.cached_all_movies(so_infantil=True)}
+    assert "Frozen (2013)" in kids and "Adulto (2000)" not in kids
+    comum = {m["name"] for m in queries.cached_all_movies(so_infantil=False)}
+    assert "Adulto (2000)" in comum and not comum & kids
+    assert "Bluey" in [s["name"] for s in queries.cached_series_list(so_infantil=True)]
+    assert all(s["name"] != "Bluey" for s in queries.cached_series_list(so_infantil=False))
+    assert not any("/kids/" in m["path"] for m in queries.cached_all_movies(so_infantil=False))
+
+
+def test_serie_na_pasta_kids_dentro_de_embrulho_da_nuvem(home):
+    """Nuvem: raiz/<biblioteca>/kids/tv shows/Serie/Season N."""
+    raiz = "/NuvemT"
+    base = raiz + "/Biblioteca"
+    entradas = [{"Path": p, "Name": p.rsplit("/", 1)[-1], "IsDir": True, "ModTime": "", "Size": 0}
+                for p in ("Biblioteca", "Biblioteca/kids", "Biblioteca/kids/tv shows",
+                          "Biblioteca/kids/tv shows/Polly", "Biblioteca/kids/tv shows/Polly/Season 1")]
+    entradas.append({"Path": "Biblioteca/kids/tv shows/Polly/Season 1/e1.mkv", "Name": "e1.mkv",
+                     "IsDir": False, "ModTime": "", "Size": 5})
+    conn = db.get_db()
+    try:
+        scanner._index_tree(conn, raiz, "NuvemT", entradas)
+        conn.commit()
+        t = {r["path"]: r["tipo"] for r in conn.execute(
+            "SELECT path, tipo FROM folders WHERE path LIKE ?", (raiz + "/%",))}
+        inf = {r["alvo"] for r in conn.execute("SELECT alvo FROM infantil_filmes")}
+    finally:
+        conn.close()
+    assert t[base + "/kids/tv shows/Polly"] == "serie"
+    assert t[base + "/kids/tv shows/Polly/Season 1"] == "temporada"
+    assert base + "/kids/tv shows/Polly" in inf
+
+
+def test_cadastro_cria_pastas_padrao_incluindo_kids(tmp_path, home):
+    raiz = tmp_path / "HD3" / "Media Server"
+    (raiz / "Movies").mkdir(parents=True)          # ja existe, com outra caixa
+    src, err = sources.add_source("HD3", str(raiz.parent))
+    assert not err, err
+    nomes = {p.relative_to(raiz).as_posix() for p in raiz.rglob("*") if p.is_dir()}
+    assert nomes == {"Movies", "shows", "tv shows", "kids", "kids/movies",
+                     "kids/shows", "kids/tv shows"}
+
+
+def test_pasta_shows_aparece_so_na_categoria_shows(tmp_path, home):
+    from mediaserver import queries
+    raiz = tmp_path / "HD4" / "Media Server"
+    _arq(raiz / "movies" / "Alien (1979)" / "Alien (1979).mkv")
+    _arq(raiz / "shows" / "Stand Up (2020)" / "Stand Up (2020).mkv")
+    src, err = sources.add_source("HD4", str(raiz.parent))
+    assert not err, err
+    scanner.scan_all()
+
+    filmes = {m["name"] for m in queries.cached_all_movies()}
+    shows = {m["name"] for m in queries.cached_all_movies(categoria="shows")}
+    assert "Alien (1979)" in filmes and "Stand Up (2020)" not in filmes
+    assert shows == {"Stand Up (2020)"}
+    assert queries.cached_movie_count(categoria="shows") == 1

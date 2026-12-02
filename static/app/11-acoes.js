@@ -65,7 +65,7 @@
     cycleSpeed, cycleSubtitleSize, doLogout, downloadBackup, excluirColecao, excluirGenero,
     fichaAbrirColecao, fichaBaixar, fichaRemoverDownload, filterCacheList, fromSettings, generoNovoTecla, imgComoPosterDoCache,
     imgRemover, imgSemCartaz, imgSemPoster, imgTrocarPorIrmao, limparProgressoEpisodio, loadAZ,
-    loadCollections, loadPath, loadSeries, nuvemDesconectar, onSearchInput, openBackupModal,
+    loadCollections, loadPath, loadSeries, loadShows, nuvemDesconectar, onSearchInput, openBackupModal,
     openCacheManager, openCapaModal, openChangelogModal, openColecaoModal,
     openGeneroFilmeModal, openGeneroNovoModal, toggleGeneros, openGeneroRenomear, openNuvemWizard,
     openPhoneModal, openProfilesManager, openRcloneModal, openScrapeModal, openSettingsModal,

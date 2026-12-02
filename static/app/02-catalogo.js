@@ -45,6 +45,10 @@
       loadAZ();
       return;
     }
+    if (path === LISTA_SHOWS) {
+      loadShows();
+      return;
+    }
     if (path === LISTA_COLECOES) {
       renderCollectionsList();
       return;
@@ -74,8 +78,13 @@
   }
 
   // ==================== A-Z VIEW ====================
-  function loadAZ() {
-    currentPath = LISTA_FILMES;
+  function loadAZ() { _carregarAZ(false); }
+  function loadShows() { _carregarAZ(true); }
+
+  // Filmes e Shows são a mesma tela (A-Z); só muda a pasta de origem e os rótulos.
+  function _carregarAZ(shows) {
+    const rotulo = shows ? 'Shows' : 'Filmes';
+    currentPath = shows ? LISTA_SHOWS : LISTA_FILMES;
     closeSidebar();
     _updateSidebarActive();
     document.getElementById('searchInput').value = '';
@@ -90,24 +99,28 @@
     document.getElementById('heroBg').style.backgroundImage = 'none';
     hero.style.background = 'linear-gradient(135deg, var(--bg2) 0%, var(--surface) 100%)';
     document.getElementById('heroTitle').innerHTML =
-      '<svg class="icon-svg"><use href="#i-sort"></use></svg> Filmes';
+      '<svg class="icon-svg"><use href="#i-' + (shows ? 'film' : 'sort') + '"></use></svg> ' + rotulo;
     document.getElementById('heroDesc').textContent = '';
     const container = document.getElementById('content');
-    container.innerHTML = '<div class="loading"><div class="spinner"></div><span>Carregando filmes...</span></div>';
+    container.innerHTML = '<div class="loading"><div class="spinner"></div><span>Carregando ' + rotulo.toLowerCase() + '...</span></div>';
     // Invalidate cache so we always get fresh data
-    _invalidateCache('/api/all-movies');
-    cachedFetch('/api/all-movies').then(movies => {
+    const rota = shows ? '/api/all-shows' : '/api/all-movies';
+    _invalidateCache(rota);
+    cachedFetch(rota).then(movies => {
       if (!movies || movies.length === 0) {
-        container.innerHTML = vazioFiltro('Nenhum filme') || vazioHtml('film', 'Nenhum filme no acervo',
-          'Adicione uma pasta do computador ou conecte uma nuvem para os filmes aparecerem aqui.',
-          (_me && _me.role === 'admin') ? '<button class="rclone-action-btn primary" data-act="openSourcesOrSettings">Adicionar filmes</button>' : '');
+        container.innerHTML = vazioFiltro(shows ? 'Nenhum show' : 'Nenhum filme') || (shows
+          ? vazioHtml('film', 'Nenhum show no acervo',
+            'Coloque os shows dentro da pasta <b>shows</b> do acervo, uma pasta por show.')
+          : vazioHtml('film', 'Nenhum filme no acervo',
+            'Adicione uma pasta do computador ou conecte uma nuvem para os filmes aparecerem aqui.',
+            (_me && _me.role === 'admin') ? '<button class="rclone-action-btn primary" data-act="openSourcesOrSettings">Adicionar filmes</button>' : ''));
         return;
       }
-      renderAZView(movies);
+      renderAZView(movies, shows);
     });
   }
 
-  function renderAZView(movies) {
+  function renderAZView(movies, shows) {
     // Group by first letter
     const groups = {};
     movies.forEach(m => {
@@ -121,7 +134,7 @@
 
     document.getElementById('heroDesc').innerHTML =
       '<svg class="icon-svg"><use href="#i-sort"></use></svg> '
-      + movies.length + (movies.length === 1 ? ' filme' : ' filmes');
+      + movies.length + (shows ? (movies.length === 1 ? ' show' : ' shows') : (movies.length === 1 ? ' filme' : ' filmes'));
 
     let html = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:24px;padding:0 4px" id="azJump">';
     letters.forEach(l => {
@@ -143,7 +156,7 @@
         const clique = m.is_file
           ? attrAcao('playMovie', [m.path, nameClean])
           : attrAcao('showMovieInfo', [m.path, {$: 'event'}]);
-        const botaoGenero = (_me && _me.role === 'admin')
+        const botaoGenero = podeEditarTitulos()
           ? '<button class="movie-card-genero"' + attrAcao('openGeneroFilmeModal', [m.path, nameClean], true) + ' title="Tags do filme"><svg class="icon-svg"><use href="#i-layers"></use></svg></button>'
           : '';
         html += '<div class="movie-card"' + clique + ' title="' + escHtml(nameClean) + '">'
@@ -229,6 +242,11 @@
           <div class="home-stat-icon"><svg class="icon-svg"><use href="#i-film"></use></svg></div>
           <div class="home-stat-num" id="statMovies">—</div>
           <div class="home-stat-label">Filmes no acervo</div>
+        </div>
+        <div class="home-stat" data-act="loadShows" title="Ver todos os shows">
+          <div class="home-stat-icon"><svg class="icon-svg"><use href="#i-film"></use></svg></div>
+          <div class="home-stat-num" id="statShows">—</div>
+          <div class="home-stat-label">Shows no acervo</div>
         </div>
         <div class="home-stat" data-act="loadSeries" title="Ver todas as séries">
           <div class="home-stat-icon"><svg class="icon-svg"><use href="#i-tv"></use></svg></div>
@@ -432,7 +450,7 @@
         fetch('/api/profiles').then(r => r.json()).catch(() => ({})),
         fetch('/api/scrape/status').then(r => r.json()).catch(() => ({}))
       ]);
-      if (!(st.movies > 0 || st.series > 0)) return;       // vazio: vale o cartão de boas-vindas
+      if (!(st.movies > 0 || st.series > 0 || st.shows > 0)) return;       // vazio: vale o cartão de boas-vindas
       if (!document.getElementById('statMovies')) return;   // trocou de tela
       const passos = [
         [true, 'Adicionar seus filmes', ''],
@@ -461,7 +479,7 @@
   async function _boasVindasSeVazio(container) {
     try {
       const st = await (await fetch('/api/cache-status')).json();
-      if ((st.movies || 0) > 0 || (st.series || 0) > 0) return;
+      if ((st.movies || 0) > 0 || (st.series || 0) > 0 || (st.shows || 0) > 0) return;
       const me = (await (await fetch('/api/auth/status')).json()).user || {};
       if (!document.getElementById('statMovies')) return;   // trocou de tela
       const icone = '<div class="empty-icon"><svg class="icon-svg"><use href="#i-film"></use></svg></div>';
@@ -490,6 +508,8 @@
       if (filmes) filmes.textContent = st.movies != null ? st.movies : '—';
       const series = document.getElementById('statSeries');
       if (series) series.textContent = st.series != null ? st.series : '—';
+      const shows = document.getElementById('statShows');
+      if (shows) shows.textContent = st.shows != null ? st.shows : '—';
       const baixLabel = document.getElementById('statDownloadedLabel');
       const uso = st.usage && st.usage.details ? st.usage.details.vfs : 0;
       if (baixLabel && uso > 0) {
@@ -532,6 +552,7 @@
   const SERIE_PREFIXO = 'serie:';
   const LISTA_SERIES = 'series';
   const LISTA_FILMES = '__az__';
+  const LISTA_SHOWS = '__shows__';
 
   // url() de CSS com aspas. Sem elas o parser rejeita a regra inteira quando o
   // caminho tem parenteses — e "Filme (1980)" e justamente a convencao de

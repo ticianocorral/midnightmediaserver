@@ -141,13 +141,13 @@
   "admin": 405,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 405
  },
  "/api/generos/create": {
   "admin": 405,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 405
  },
  "/api/generos/de": {
   "admin": 400,
@@ -159,13 +159,13 @@
   "admin": 405,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 405
  },
  "/api/generos/renomear": {
   "admin": 405,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 405
  },
  "/api/genres": {
   "admin": 200,
@@ -309,7 +309,7 @@
   "admin": 200,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 200
  },
  "/api/scrape/pendentes": {
   "admin": 200,
@@ -321,13 +321,13 @@
   "admin": 400,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 400
  },
  "/api/scrape/status": {
   "admin": 200,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 200
  },
  "/api/search": {
   "admin": 400,

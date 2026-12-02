@@ -566,6 +566,9 @@
         'Tela da série nova: abas por temporada, botão Continuar e grade compacta de episódios',
         'Downloads offline: fila no servidor com andamento (continua com a janela fechada), filtros Offline/Online, baixar vários filmes e tamanho de cada um',
         'Séries também baixam para offline: episódio avulso, temporada inteira ou a série toda (na janela e na tela da série)',
+        'Nova categoria Shows: pasta shows (e kids/shows), item no menu e contador na home; funciona como Filmes',
+        'Filtro Todas/Locais/Nuvem no menu lateral e Offline separado do Local; botão Baixar na ficha do filme da nuvem',
+        'Gêneros mostram os 4 com mais filmes e expandem de 8 em 8; estados vazios avisam quando o filtro esconde itens',
       ],
     },
     {

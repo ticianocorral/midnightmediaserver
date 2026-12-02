@@ -595,6 +595,8 @@
 
   // ==================== CONTAS ====================
   let _me = null;
+  // Admin e perfil infantil editam tags e capa/sinopse (o servidor limita o infantil aos títulos dele).
+  function podeEditarTitulos() { return !!(_me && (_me.role === 'admin' || _me.infantil)); }
 
   async function _loadMe() {
     try {

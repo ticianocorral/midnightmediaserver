@@ -6,9 +6,10 @@ import pytest
 from mediaserver import db, queries
 
 
-def test_so_os_dois_primeiros_generos_sem_repetir():
+def test_so_o_primeiro_genero():
     g = queries.generos_principais(json.dumps(["Ação", "ação", "Aventura", "Drama"]))
-    assert g == ["Ação", "Aventura"]
+    assert g == ["Ação"]
+    assert queries.generos_principais(json.dumps(["Ação", "Drama"]), limite=2) == ["Ação", "Drama"]
 
 
 def test_genero_vazio_ou_invalido():
@@ -43,17 +44,17 @@ def filmes(home):
     conn.close()
 
 
-def test_contagem_por_genero_usa_so_os_dois_primeiros(filmes):
+def test_contagem_por_genero_usa_so_o_primeiro(filmes):
     cont = {g["nome"]: g["total"] for g in queries.cached_generos_nfo()}
-    assert cont["Ação"] == 2          # A (1o) e B (2o); D tem Ação so em 3o
-    assert cont["Drama"] == 1         # em A o Drama e o 3o: nao conta
-    assert cont["Aventura"] == 1 and cont["Comédia"] == 1
-    assert "Suspense" in cont and "Terror" in cont
+    assert cont["Ação"] == 1          # so A (1o); em B a Ação e a 2a: nao conta
+    assert cont["Drama"] == 1         # so B (1o)
+    assert cont["Comédia"] == 1 and cont["Terror"] == 1
+    assert "Aventura" not in cont and "Suspense" not in cont
 
 
 def test_filmes_de_um_genero_ignora_maiusculas(filmes):
     r = queries.cached_genero_nfo_filmes("ação")
-    assert [m["path"] for m in r["movies"]] == ["/Media Server/A", "/Media Server/B"]
+    assert [m["path"] for m in r["movies"]] == ["/Media Server/A"]
     assert queries.cached_genero_nfo_filmes("Inexistente") is None
 
 
