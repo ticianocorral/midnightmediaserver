@@ -17,7 +17,8 @@ from .config import (
     IMAGE_EXTENSIONS, LOCAL_ROOT, SUBTITLE_EXTENSIONS,
     VIDEO_EXTENSIONS,
 )
-from .db import get_db, like_prefix as _like_prefix, log_notification, partir_caminho, set_cache_time
+from .db import (get_db, like_prefix as _like_prefix, log_notification, partir_caminho,
+                set_cache_time, sql_em_pasta_kids)
 from .paths import rc_remote as _rc_remote
 from .nfo import _fetch_nfo_raw, _parse_nfo, _save_nfo_to_db
 from .rclone import run_rclone_cmd
@@ -84,6 +85,8 @@ def _set_progress(**fields):
 # Nomes aceitos para os contêineres da raiz do acervo (case-insensitive).
 CONTAINER_MOVIES = {"movies", "movie"}
 CONTAINER_TV = {"tv shows", "tv"}
+CONTAINER_SHOWS = {"shows", "show"}
+PASTA_KIDS = "kids"
 
 
 def _index_tree(conn, root_path, root_name, entries,
@@ -151,31 +154,42 @@ def _index_tree(conn, root_path, root_name, entries,
             files_by_parent.setdefault(parent, {})[e.get("Name", "")] = e
 
     # ── Contêineres da raiz: movies/ e tv shows/ ────────────────
-    movies_dir = None
-    tv_dir = None
-    for path in dirs:
-        if path == root_path:
-            continue
-        rel = path[len(root_path):].strip("/")
-        if "/" in rel:
-            continue  # só profundidade 1
-        nome = rel.lower()
-        if nome in CONTAINER_MOVIES and movies_dir is None:
-            movies_dir = path
-        elif nome in CONTAINER_TV and tv_dir is None:
-            tv_dir = path
+    # A pasta kids/ (só do perfil infantil) tem os mesmos contêineres dentro:
+    # kids/movies e kids/tv shows. Séries dela são detectadas como as demais.
+    # Na nuvem a biblioteca costuma ficar numa pasta-embrulho dentro da raiz
+    # (raiz/<biblioteca>/movies...): se nenhum contêiner está colado na raiz,
+    # as pastas-filhas que os têm também valem como base.
+    nomes_conteiner = CONTAINER_MOVIES | CONTAINER_SHOWS | CONTAINER_TV | {PASTA_KIDS}
+    nivel1 = [p for p in dirs if p != root_path
+              and "/" not in p[len(root_path):].strip("/")]
+    bases = [root_path]
+    if not any(p.rsplit("/", 1)[-1].lower() in nomes_conteiner for p in nivel1):
+        for p in nivel1:
+            if any(q.rsplit("/", 1)[0] == p
+                   and q.rsplit("/", 1)[-1].lower() in nomes_conteiner for q in dirs):
+                bases.append(p)
+    tv_dirs = set()
+    for base in bases:
+        for path in dirs:
+            if path.rsplit("/", 1)[0] == base and path.rsplit("/", 1)[-1].lower() in CONTAINER_TV:
+                tv_dirs.add(path)
+            elif (path.rsplit("/", 1)[0].rsplit("/", 1)[0] == base
+                    and path.rsplit("/", 1)[-1].lower() in CONTAINER_TV
+                    and path.rsplit("/", 1)[0].rsplit("/", 1)[-1].lower() == PASTA_KIDS):
+                tv_dirs.add(path)
 
     def _regiao(p):
-        if tv_dir and (p == tv_dir or p.startswith(tv_dir + "/")):
-            return "tv"
+        for tv in tv_dirs:
+            if p == tv or p.startswith(tv + "/"):
+                return "tv"
         return "filmes"  # raiz fora de tv e movies/ — mesma regra
 
     # ── Deteção de séries e temporadas (região tv) ──────────────
     series_dirs = {}
     for path, e in dirs.items():
-        if _regiao(path) != "tv" or path == tv_dir:
+        if _regiao(path) != "tv" or path in tv_dirs:
             continue
-        if path.rsplit("/", 1)[0] == tv_dir:
+        if path.rsplit("/", 1)[0] in tv_dirs:
             series_dirs[path] = e
     temporada_dirs = set()
     for path in dirs:
@@ -289,6 +303,10 @@ def _index_tree(conn, root_path, root_name, entries,
                 and _sources.is_local(path)):
             conn.execute("DELETE FROM movie_meta WHERE folder_path=?", (path,))
             conn.execute("DELETE FROM movie_collections WHERE folder_path=?", (path,))
+        if (not alterado and tipo == "filme" and any(n.lower().endswith(".nfo") for n in live)
+                and conn.execute("SELECT 1 FROM movie_meta WHERE folder_path=?",
+                                 (path,)).fetchone() is None):
+            alterado = True   # tem .nfo mas o metadado nunca entrou (ex.: leitura falhou antes)
         if not alterado:
             db_keys = db_nomes_por_pasta.get(path, set())
             live_keys = set(live)
@@ -326,8 +344,10 @@ def _index_tree(conn, root_path, root_name, entries,
 
         # NFO only for new/changed movies AND only if the folder really
         # has one (avoids a slow fetch on a missing file)
-        if any(n.lower().endswith(".nfo") for n in live):
-            nfo_raw = _fetch_nfo_raw(path)
+        nfos = sorted(n for n in live if n.lower().endswith(".nfo"))
+        if nfos:
+            # o .nfo com o nome da pasta, se houver; senao o primeiro
+            nfo_raw = _fetch_nfo_raw(path, nome + ".nfo" if (nome + ".nfo") in nfos else nfos[0])
             if nfo_raw:
                 nfo_data = _parse_nfo(nfo_raw)
                 if nfo_data:
@@ -356,7 +376,7 @@ def _index_tree(conn, root_path, root_name, entries,
         frac = (gi / total_unidades) if total_unidades else 1.0
         _set_progress(genre_index=gi + 1, genre_current=entry.get("Name", ""),
                       percent=int((progress_base + frac * progress_span) * 100))
-        novo, alterado = _upsert_conteudo(serie_path, entry, tv_dir, "serie",
+        novo, alterado = _upsert_conteudo(serie_path, entry, serie_path.rsplit("/", 1)[0], "serie",
                                           db_series.get(serie_path))
         if novo:
             stats["added"] += 1
@@ -383,7 +403,34 @@ def _index_tree(conn, root_path, root_name, entries,
              dirs[temp_path].get("ModTime", ""))
         )
 
+    _sincronizar_kids(conn, like_root)
+
     return stats
+
+
+def _sincronizar_kids(conn, like_root):
+    """Tudo que vive na pasta kids/ entra na lista do perfil infantil.
+
+    Filme, série e vídeo solto sob um segmento "kids" são gravados em
+    infantil_filmes — o resto do app (listagens, busca, streaming) só olha
+    essa tabela. O que sai da pasta sai da tabela junto, por
+    _remove_folder_tree (o caminho muda)."""
+    conn.execute(
+        "INSERT OR IGNORE INTO infantil_filmes (alvo) "
+        "SELECT f.path FROM folders f WHERE f.path LIKE ? ESCAPE '\\' "
+        "AND f.has_video = 1 AND f.tipo IN ('filme', 'serie') "
+        f"AND {sql_em_pasta_kids('f.path')}",
+        (like_root,))
+    conn.execute(
+        "INSERT OR IGNORE INTO infantil_filmes (alvo) "
+        "SELECT fi.folder_path || '/' || fi.name FROM files fi "
+        "JOIN folders fo ON fo.path = fi.folder_path "
+        "WHERE fi.file_type = 'video' AND fo.has_video = 0 "
+        "AND fo.path LIKE ? ESCAPE '\\' "
+        f"AND {sql_em_pasta_kids('fo.path')}",
+        (like_root,))
+
+
 def _realinhar_progresso(conn):
     """Reata progressos órfãos em movies/series que mudaram de lugar no disco.
 

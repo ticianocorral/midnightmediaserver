@@ -45,6 +45,7 @@ from .config import (
     PUBLIC_PATHS,
     TOKEN_PATHS,
     ADMIN_PATHS,
+    EDICAO_INFANTIL_PATHS,
     ACCOUNT_PATHS,
     SESSION_COOKIE,
     SESSION_MAX_AGE,
@@ -64,6 +65,7 @@ from .paths import (
 from . import keepawake
 from . import prepare
 from .db import (
+    em_pasta_kids,
     partir_caminho,
     get_db,
     perfil_atual,
@@ -418,7 +420,8 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
             return False
 
         if self._has_session():
-            if path in ADMIN_PATHS and not self._is_admin():
+            if (path in ADMIN_PATHS and not self._is_admin()
+                    and not (path in EDICAO_INFANTIL_PATHS and self._so_infantil())):
                 self._send_json(
                     {"status": "error", "error": "Apenas administradores"}, 403)
                 return False
@@ -683,20 +686,45 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         if not folder_path:
             self._send_json({"status": "error", "error": "Faltou path ou tmdb_id"}, 400)
             return
+        if self._infantil_fora(folder_path):
+            return
         if self._tipo_da_pasta(folder_path) == "serie":
-            ok, erro, _n = _scraper.aplicar_serie(folder_path, tmdb_id)
+            ok, erro, _n = _scraper.aplicar_serie(
+                folder_path, tmdb_id, body.get("idioma"), poster_path=body.get("poster_path"),
+                plot=body.get("plot"), substituir=bool(body.get("substituir")))
         else:
             ok, erro = _scraper.aplicar(folder_path, tmdb_id,
-                                        substituir=bool(body.get("substituir")))
+                                        substituir=bool(body.get("substituir")),
+                                        idioma=body.get("idioma"),
+                                        poster_path=body.get("poster_path"),
+                                        plot=body.get("plot"))
         if not ok:
             self._send_json({"status": "error", "error": erro}, 502)
             return
+        novo_path, aviso = None, None
         if body.get("substituir") and _sources.is_local(folder_path):
+            if self._tipo_da_pasta(folder_path) == "serie":
+                # Titulo (Ano)/Season N/SxxExx - Titulo.ext, no idioma escolhido
+                novo_path, aviso = _organizador.organizar_serie(folder_path)
+            else:
+                # a pasta e os arquivos acompanham o titulo no idioma escolhido
+                novo_path, aviso = self._renomear_pelo_titulo(folder_path)
             # reindexa a fonte: o catalogo passa a enxergar o .nfo e o poster novos
             src = _sources.resolve(folder_path)
             if src and src.get("id"):
                 _scanner.start_background_scan(src["id"])
-        self._send_json({"status": "ok"})
+        self._send_json({"status": "ok", "novo_path": novo_path, "aviso": aviso})
+
+    def _renomear_pelo_titulo(self, folder_path):
+        conn = get_db()
+        try:
+            row = conn.execute("SELECT title, year FROM movie_meta WHERE folder_path=?",
+                               (folder_path,)).fetchone()
+        finally:
+            conn.close()
+        if not row or not row["title"]:
+            return None, None
+        return _organizador.renomear_no_lugar(folder_path, row["title"], row["year"])
 
     def _handle_scrape_capa(self):
         """Troca a capa de um filme local pela escolhida (nunca fanart)."""
@@ -706,6 +734,8 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
             tmdb_id = int(body.get("tmdb_id"))
         except (TypeError, ValueError):
             tmdb_id = 0
+        if self._infantil_fora(folder_path):
+            return
         ok, erro = _scraper.aplicar_capa(folder_path, tmdb_id, str(body.get("poster_path", "")))
         if not ok:
             self._send_json({"status": "error", "error": erro}, 400)
@@ -1240,12 +1270,23 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         try:
             if not real.is_file():
                 raise FileNotFoundError
-            size = real.stat().st_size
+            st = real.stat()
+            size = st.st_size
         except OSError:
             self._send_error("Arquivo indisponivel — a fonte esta conectada?", 404)
             return
 
         range_header = self.headers.get("Range")
+        # Imagem local: o navegador revalida a cada uso (ETag pelo mtime). Assim
+        # uma capa trocada aparece na hora, sem esperar o cache de 1 dia vencer.
+        etag = f'"{st.st_mtime_ns:x}-{size:x}"' if cache_imagem else None
+        if etag and not range_header and self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            self._send_media_cors()
+            self.end_headers()
+            return
         start, end = 0, max(size - 1, 0)
         partial = False
 
@@ -1269,8 +1310,9 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         self.send_header("Content-Length", str(length))
         self.send_header("Content-Type", mime)
         self.send_header("Accept-Ranges", "bytes")
-        if cache_imagem:
-            self.send_header("Cache-Control", "max-age=86400")
+        if etag:
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("ETag", etag)
         self._send_media_cors()
         self.end_headers()
 
@@ -2181,6 +2223,8 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         if not isinstance(ids, list):
             self._send_json({"status": "error", "error": "Tags inválidas."}, 400)
             return
+        if self._infantil_fora(alvo):
+            return
         conn = get_db()
         try:
             existe = conn.execute(
@@ -2340,7 +2384,16 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         while pasta and pasta != "/":
             alvos.append(pasta)
             pasta = pasta.rsplit("/", 1)[0]
-        return cached_algum_infantil(alvos)
+        # Pasta kids: tudo dentro dela é do perfil infantil, marcado ou não.
+        return em_pasta_kids(caminho) or cached_algum_infantil(alvos)
+
+    def _infantil_fora(self, caminho):
+        """Perfil infantil só edita o que ele pode ver. True (e responde 403)
+        quando o título está fora do alcance; admin e demais perfis passam."""
+        if self._so_infantil() and not self._permitido_infantil(caminho):
+            self._send_json({"status": "error", "error": "Indisponível neste perfil"}, 403)
+            return True
+        return False
 
     def _handle_infantil_marcar(self):
         """Marca/desmarca um filme para o perfil infantil (admin)."""
@@ -2363,6 +2416,12 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
                                  "error": "Filme não encontrado no catálogo."}, 404)
                 return
             on = bool(body.get("on"))
+            if em_pasta_kids(alvo):
+                # Dentro da pasta kids já é infantil (e só infantil): não há o
+                # que marcar ou desmarcar, e desmarcar sumiria até o próximo scan.
+                self._send_json({"status": "ok", "on": True,
+                                 "message": "Está na pasta kids: já é do perfil infantil."})
+                return
             if on:
                 conn.execute("INSERT OR IGNORE INTO infantil_filmes (alvo) VALUES (?)",
                              (alvo,))
@@ -2699,6 +2758,12 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         "/api/check-cached": "_get_api_check_cached",
         "/api/clear-cache": "_get_api_clear_cache",
         "/api/uncache": "_get_api_uncache",
+        "/api/cache-fila-add": "_get_api_cache_fila_add",
+        "/api/cache-fila": "_get_api_cache_fila",
+        "/api/cache-fila-cancelar": "_get_api_cache_fila_cancelar",
+        "/api/cache-series": "_get_api_cache_series",
+        "/api/cache-serie": "_get_api_cache_serie",
+        "/api/uncache-arquivos": "_get_api_uncache_arquivos",
         "/api/cache-status": "_get_api_cache_status",
         "/api/genres": "_get_api_genres",
         "/api/recent-movies": "_get_api_recent_movies",
@@ -2726,6 +2791,7 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         "/api/movie-detail": "_get_api_movie_detail",
         "/api/search": "_get_api_search",
         "/api/all-movies": "_get_api_all_movies",
+        "/api/all-shows": "_get_api_all_shows",
         "/api/stream": "_get_api_stream",
         "/api/prepared": "_get_api_prepared",
         "/api/prepare-status": "_get_api_prepare_status",

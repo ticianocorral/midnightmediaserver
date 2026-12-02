@@ -111,6 +111,34 @@ def list_tree(root):
 # desempate entre pastas parecidas. E o nome escolhido na instalacao (fixo
 # depois dela, ver branding.set) — e a pasta que fica gravada dentro do
 # HD/pendrive de qualquer pessoa que instalar o app.
+# Estrutura criada junto com o acervo (HD, pendrive ou nuvem). kids/ é a pasta
+# só do perfil infantil, com o mesmo formato por dentro.
+PASTAS_PADRAO = ("movies", "shows", "tv shows",
+                 "kids/movies", "kids/shows", "kids/tv shows")
+
+
+def criar_pastas_padrao(raiz):
+    """Cria as pastas padrão que ainda faltam dentro do acervo local.
+
+    Compara sem caixa ("Movies" já existente vale como "movies"); nunca mexe
+    no que existe. Falha de permissão não impede o cadastro."""
+    raiz = Path(raiz)
+    for rel in PASTAS_PADRAO:
+        atual = raiz
+        for nome in rel.split("/"):
+            try:
+                existentes = {p.name.lower(): p for p in atual.iterdir() if p.is_dir()}
+            except OSError:
+                return
+            prox = existentes.get(nome.lower()) or atual / nome
+            if not prox.exists():
+                try:
+                    prox.mkdir()
+                except OSError:
+                    return
+            atual = prox
+
+
 def catalog_dir_name():
     return _branding.pasta_biblioteca()
 

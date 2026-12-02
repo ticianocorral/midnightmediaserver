@@ -17,6 +17,18 @@
   "comum": 404,
   "infantil": 403
  },
+ "/api/cache-fila-add": {
+  "admin": 200,
+  "anon": 401,
+  "comum": 200,
+  "infantil": 403
+ },
+ "/api/cache-fila-cancelar": {
+  "admin": 200,
+  "anon": 401,
+  "comum": 200,
+  "infantil": 403
+ },
  "/api/clear-cache": {
   "admin": 200,
   "anon": 401,
@@ -45,25 +57,25 @@
   "admin": 400,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 400
  },
  "/api/generos/create": {
   "admin": 400,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 400
  },
  "/api/generos/delete": {
   "admin": 400,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 400
  },
  "/api/generos/renomear": {
   "admin": 400,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 400
  },
  "/api/infantil/marcar": {
   "admin": 400,
@@ -117,7 +129,7 @@
   "admin": 400,
   "anon": 401,
   "comum": 403,
-  "infantil": 403
+  "infantil": 400
  },
  "/api/scrape/capa": {
   "admin": 400,
@@ -144,6 +156,12 @@
   "infantil": 403
  },
  "/api/uncache": {
+  "admin": 200,
+  "anon": 401,
+  "comum": 200,
+  "infantil": 403
+ },
+ "/api/uncache-arquivos": {
   "admin": 200,
   "anon": 401,
   "comum": 200,

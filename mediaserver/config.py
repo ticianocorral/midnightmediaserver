@@ -123,7 +123,8 @@ MAX_NFO_BYTES = 2 * 1024 * 1024         # teto de um arquivo .nfo
 # Rotas que alteram estado: so respondem a POST com Origin local.
 WRITE_ROUTES = frozenset({
     "/api/refresh", "/api/clear-cache", "/api/uncache",
-    "/api/cache-download", "/api/backup/b2", "/api/restore/b2",
+    "/api/cache-download", "/api/cache-fila-add", "/api/cache-fila-cancelar",
+    "/api/uncache-arquivos", "/api/backup/b2", "/api/restore/b2",
     "/api/sources/add", "/api/sources/remove", "/api/branding/set",
     "/api/nuvem/conectar", "/api/nuvem/desconectar", "/api/rclone/wizard",
     "/api/infantil/marcar",
@@ -194,6 +195,17 @@ ADMIN_PATHS = frozenset({
     "/api/scrape/capas", "/api/scrape/capa", "/api/scrape/preview",
     "/api/organizar/itens", "/api/organizar/buscar", "/api/organizar/aplicar",
     "/api/organizar/desfazer", "/api/organizar/historico",
+})
+
+# Subconjunto de ADMIN_PATHS que o perfil infantil tambem pode usar: editar as
+# tags (generos do app) e os metadados (capa e sinopse) dos titulos DELE. As
+# rotas por titulo conferem na hora se o titulo e permitido ao perfil
+# (handler._infantil_fora). Chave do TMDB, organizador e o resto seguem admin.
+EDICAO_INFANTIL_PATHS = frozenset({
+    "/api/generos/create", "/api/generos/delete", "/api/generos/atribuir",
+    "/api/generos/renomear",
+    "/api/scrape/status", "/api/scrape/search", "/api/scrape/preview", "/api/scrape/capas",
+    "/api/scrape/apply", "/api/scrape/capa",
 })
 
 # ── Sessao e contas ──────────────────────────────────────────

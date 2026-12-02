@@ -171,6 +171,43 @@ def perfil_atual():
     return getattr(_contexto, "perfil", "")
 
 
+# Pasta "kids" no acervo: tudo que vive dentro dela é só do perfil infantil.
+# Vale qualquer segmento do caminho chamado exatamente "kids" (sem caixa).
+PASTA_KIDS = "kids"
+
+
+def em_pasta_kids(caminho):
+    """True se algum segmento do caminho é a pasta kids (ela mesma inclusa)."""
+    segmentos = str(caminho or "").replace("\\", "/").split("/")
+    return any(seg.casefold() == PASTA_KIDS for seg in segmentos)
+
+
+def sql_em_pasta_kids(expressao):
+    """Condição SQL equivalente a em_pasta_kids para uma expressão de caminho.
+
+    LIKE do SQLite ignora caixa em ASCII; "kids" não tem curinga."""
+    return (f"({expressao} LIKE '%/{PASTA_KIDS}/%' "
+            f"OR {expressao} LIKE '%/{PASTA_KIDS}')")
+
+
+# Pasta "shows" no acervo: itens que se comportam como filmes, mas aparecem
+# na categoria Shows do menu (e saem da lista de Filmes). Vale qualquer
+# segmento do caminho chamado exatamente "shows" (sem caixa).
+PASTA_SHOWS = "shows"
+
+
+def em_pasta_shows(caminho):
+    """True se algum segmento do caminho é a pasta shows."""
+    segmentos = str(caminho or "").replace("\\", "/").split("/")
+    return any(seg.casefold() == PASTA_SHOWS for seg in segmentos)
+
+
+def sql_em_pasta_shows(expressao):
+    """Condição SQL equivalente a em_pasta_shows para uma expressão de caminho."""
+    return (f"({expressao} LIKE '%/{PASTA_SHOWS}/%' "
+            f"OR {expressao} LIKE '%/{PASTA_SHOWS}')")
+
+
 def like_prefix(path):
     """Prefixo para `LIKE ? ESCAPE '\\'`, com os curingas do LIKE neutralizados.
 
