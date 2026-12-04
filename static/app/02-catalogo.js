@@ -153,9 +153,7 @@
         const safePath = enc(m.path);
         // Filme solto (arquivo avulso) não tem ficha: o clique toca direto.
         // Filme em pasta abre a ficha, como em todo o app.
-        const clique = m.is_file
-          ? attrAcao('playMovie', [m.path, nameClean])
-          : attrAcao('showMovieInfo', [m.path, {$: 'event'}]);
+        const clique = attrAcao('showMovieInfo', [m.path, {$: 'event'}]);
         const botaoGenero = podeEditarTitulos()
           ? '<button class="movie-card-genero"' + attrAcao('openGeneroFilmeModal', [m.path, nameClean], true) + ' title="Tags do filme"><svg class="icon-svg"><use href="#i-layers"></use></svg></button>'
           : '';

@@ -322,3 +322,41 @@ def test_pasta_shows_aparece_so_na_categoria_shows(tmp_path, home):
     assert "Alien (1979)" in filmes and "Stand Up (2020)" not in filmes
     assert shows == {"Stand Up (2020)"}
     assert queries.cached_movie_count(categoria="shows") == 1
+
+
+def test_filmes_soltos_em_kids_e_movies_nao_viram_filme_da_pasta(tmp_path, home):
+    """Vídeo direto em kids/movies (ou movies/) é filme solto; a pasta-contêiner
+    nunca vira 'filme'. Ao aplicar metadado, o solto ganha a própria pasta."""
+    from mediaserver import queries, organizador
+    raiz = tmp_path / "HDSOLTO" / "Media Server"
+    _arq(raiz / "kids" / "movies" / "Valente Dublado - 2012 - 1080p.mp4")
+    _arq(raiz / "kids" / "movies" / "Valente Dublado - 2012 - 1080p.srt")
+    _arq(raiz / "movies" / "Avulso (2001).mkv")
+    _arq(raiz / "movies" / "Pasta (2000)" / "Pasta (2000).mkv")
+    src, err = sources.add_source("HDSOLTO", str(raiz.parent))
+    assert not err, err
+    scanner.scan_all()
+
+    base = "/Local/hdsolto"
+    movies_tipo = {r["path"]: r["has_video"] for r in _consulta(
+        "SELECT path, has_video FROM folders WHERE path IN (?, ?)",
+        base + "/kids/movies", base + "/movies")}
+    assert not any(movies_tipo.values())
+    kids = {m["name"] for m in queries.cached_all_movies(so_infantil=True)}
+    assert "Valente Dublado - 2012 - 1080p.mp4" in kids
+    comum = {m["name"] for m in queries.cached_all_movies(so_infantil=False)}
+    assert "Avulso (2001).mkv" in comum and "Pasta (2000)" in comum
+    assert "Valente Dublado - 2012 - 1080p.mp4" not in comum
+
+    det = queries.cached_movie_detail(base + "/kids/movies/Valente Dublado - 2012 - 1080p.mp4")
+    assert det["solto"] and det["video"]["Name"].startswith("Valente") \
+        and det["subtitle"]["Name"].endswith(".srt") and det["base"] == base + "/kids/movies"
+
+    novo, erro = organizador.organizar_solto(
+        base + "/kids/movies/Valente Dublado - 2012 - 1080p.mp4", "Valente", "2012")
+    assert not erro and novo == base + "/kids/movies/Valente (2012)"
+    assert (raiz / "kids" / "movies" / "Valente (2012)" / "Valente (2012).mp4").exists()
+    assert (raiz / "kids" / "movies" / "Valente (2012)" / "Valente (2012).srt").exists()
+    scanner.scan_all()
+    kids = {m["name"] for m in queries.cached_all_movies(so_infantil=True)}
+    assert "Valente (2012)" in kids and "Valente Dublado - 2012 - 1080p.mp4" not in kids

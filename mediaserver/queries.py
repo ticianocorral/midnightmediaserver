@@ -9,7 +9,7 @@ from pathlib import Path
 from .config import (
     IMAGE_EXTENSIONS, SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS,
 )
-from .db import (em_pasta_kids, get_db, like_prefix, perfil_atual,
+from .db import (em_pasta_kids, get_db, like_prefix, partir_caminho, perfil_atual,
                  sql_em_pasta_kids, sql_em_pasta_shows)
 from .nfo import _fetch_nfo
 
@@ -146,8 +146,53 @@ def cached_list_directory(path, so_infantil=False):
     }
 
 
+def _detalhe_de_solto(folder_path):
+    """Ficha de um filme SOLTO (arquivo de vídeo direto numa pasta de
+    contêiner): título do nome do arquivo, pôster/legenda de mesmo nome na
+    mesma pasta. None se o path não é um arquivo solto."""
+    pasta, nome = partir_caminho(folder_path)
+    conn = get_db()
+    try:
+        row = conn.execute(
+            """SELECT fi.* FROM files fi JOIN folders fo ON fo.path = fi.folder_path
+               WHERE fi.folder_path=? AND fi.name=? AND fi.file_type='video'
+                 AND fo.has_video=0""", (pasta, nome)).fetchone()
+        if not row:
+            return None
+        stem = nome.rsplit(".", 1)[0]
+        irmaos = [r for r in conn.execute(
+            "SELECT * FROM files WHERE folder_path=? "
+            "AND file_type IN ('poster', 'image', 'subtitle')", (pasta,)).fetchall()
+            if r["name"].startswith(stem)]
+
+        def entrada(r):
+            return {"Path": f"{r['folder_path'].lstrip('/')}/{r['name']}",
+                    "Name": r["name"], "Size": r["size"], "MimeType": r["mime_type"],
+                    "ModTime": r["mod_time"], "IsDir": False, "ID": r["file_id"]}
+        poster = next((entrada(r) for r in irmaos if r["file_type"] != "subtitle"), None)
+        legenda = next((entrada(r) for r in irmaos if r["file_type"] == "subtitle"), None)
+        meta = conn.execute("SELECT title, year FROM movie_meta WHERE folder_path=?",
+                            (folder_path,)).fetchone()
+        prog = conn.execute(
+            "SELECT position_seconds FROM watch_progress WHERE profile_id=? AND folder_path=?",
+            (perfil_atual(), folder_path)).fetchone()
+        return {
+            "folder": folder_path, "solto": True, "base": pasta,
+            "title": _titulo_de_arquivo(nome), "year": meta["year"] if meta else None,
+            "video": entrada(row), "poster": poster, "fanart": None,
+            "subtitle": legenda, "images": [],
+            "infantil": _e_infantil(conn, folder_path), "tags": [],
+            "watched": bool(prog) and prog["position_seconds"] <= 0,
+        }
+    finally:
+        conn.close()
+
+
 def cached_movie_detail(folder_path):
     """Get movie detail from SQLite cache (files + NFO metadata)."""
+    solto = _detalhe_de_solto(folder_path)
+    if solto:
+        return solto
     conn = get_db()
     file_rows = conn.execute(
         "SELECT * FROM files WHERE folder_path=? ORDER BY name",

@@ -640,6 +640,15 @@ def listar_pendentes(limite=200):
                    OR (f.tipo = 'serie' AND NOT EXISTS (
                          SELECT 1 FROM episodios_meta e WHERE e.serie_path = f.path)))"""
         ).fetchone()["c"]
+        # Filmes soltos (local): entram na revisão; ao aplicar viram pasta.
+        soltos = [r for r in conn.execute(
+            """SELECT fo.path || '/' || fi.name AS path, fi.name AS name
+               FROM files fi JOIN folders fo ON fo.path = fi.folder_path
+               WHERE fi.file_type = 'video' AND fo.has_video = 0 AND fo.depth >= 1
+               ORDER BY fi.name COLLATE NOCASE ASC"""
+        ).fetchall() if _sources.is_local(r["path"])]
     finally:
         conn.close()
-    return [{"path": r["path"], "name": r["name"], "tipo": r["tipo"]} for r in rows], total
+    itens = [{"path": r["path"], "name": r["name"], "tipo": r["tipo"]} for r in rows]
+    itens += [{"path": r["path"], "name": r["name"], "tipo": "filme"} for r in soltos]
+    return itens, total + len(soltos)

@@ -245,9 +245,7 @@
     filmes.forEach(m => {
       const titulo = escHtml((m.title || m.name).replace(/[._]/g, ' '));
       const poster = m.poster ? posterUrl(m.path, m.poster) : null;
-      const clique = m.is_file
-        ? attrAcao('playMovie', [m.path, m.title || m.name])
-        : attrAcao('showMovieInfo', [m.path, {$: 'event'}]);
+      const clique = attrAcao('showMovieInfo', [m.path, {$: 'event'}]);
       html += '<div class="movie-card"' + clique + ' title="' + titulo + '">'
         + (poster
             ? '<img class="movie-card-poster" src="' + poster + '" alt="' + titulo

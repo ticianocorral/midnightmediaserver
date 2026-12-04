@@ -555,6 +555,16 @@
   // Só a última entrada é exibida no modal (versões anteriores ficam no README)
   const _CHANGELOG = [
     {
+      version: '1.30.0',
+      title: 'Filmes soltos (kids, movies e shows) e ficha para eles',
+      changes: [
+        'Vídeo solto em movies/, shows/ ou kids/ vira filme avulso, em vez de a pasta virar um filme só',
+        'Filmes soltos aparecem nos últimos adicionados e abrem a tela de info',
+        'Ao salvar capa e sinopse, o solto ganha a pasta Título (Ano) com legenda junto (fonte local)',
+        'Filmes soltos locais entram na revisão de pendentes',
+      ],
+    },
+    {
       version: '1.29.6',
       title: 'Editor de capa e sinopse em uma tela só',
       changes: [
