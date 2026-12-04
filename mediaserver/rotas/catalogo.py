@@ -27,6 +27,8 @@ from ..queries import (
     cached_genero_nfo_filmes,
     cached_movie_infantil,
     cached_serie,
+    _poster_de_solto,
+    _titulo_de_arquivo,
     cached_series_list,
     _posters_de_pastas,
 )
@@ -105,8 +107,22 @@ class CatalogoRotas:
                LIMIT ?""",
             (limit,)
         ).fetchall()
+        # Filmes soltos (vídeo direto em movies/, kids/movies...) entram junto,
+        # ordenados pela data do arquivo.
+        filtro_solto = f" AND NOT {sql_em_pasta_kids('fo.path')}"
+        if self._so_infantil():
+            filtro_solto = (" AND EXISTS (SELECT 1 FROM infantil_filmes ii "
+                            "WHERE ii.alvo = fo.path || '/' || fi.name)")
+        soltos = conn.execute(
+            f"""SELECT fi.folder_path, fi.name, fi.mod_time FROM files fi
+               JOIN folders fo ON fo.path = fi.folder_path
+               WHERE fi.file_type = 'video' AND fo.has_video = 0
+                 AND fo.depth >= 1{filtro_solto}
+               ORDER BY fi.mod_time DESC LIMIT ?""", (limit,)).fetchall()
         # Pôster e título em lote (antes: uma conexão por filme da home).
         posters = _posters_de_pastas(conn, [r["path"] for r in movie_rows])
+        posters_soltos = [_poster_de_solto(conn, r["folder_path"], r["name"].rsplit(".", 1)[0])
+                          for r in soltos]
         titulos = _titulos_nfo_de_pastas(conn, [r["path"] for r in movie_rows])
         assistidos = {r["folder_path"] for r in conn.execute(
             "SELECT folder_path FROM watch_progress "
@@ -126,7 +142,16 @@ class CatalogoRotas:
                 "title": titulos.get(movie_path) or None,
                 "watched": movie_path in assistidos,
             })
-        self._send_json(movies)
+        for r, poster in zip(soltos, posters_soltos):
+            alvo = r["folder_path"] + "/" + r["name"]
+            movies.append({
+                "path": alvo, "name": r["name"], "mod_time": r["mod_time"] or "",
+                "poster": poster, "is_serie": False, "is_file": True,
+                "title": _titulo_de_arquivo(r["name"]),
+                "watched": alvo in assistidos,
+            })
+        movies.sort(key=lambda m: m["mod_time"] or "", reverse=True)
+        self._send_json(movies[:limit])
         return
 
     # API: Continue watching — movies with saved progress

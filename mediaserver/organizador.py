@@ -452,6 +452,41 @@ def renomear_no_lugar(folder_logico, titulo, ano):
     return res["mapa"][1], None
 
 
+def organizar_solto(arquivo_logico, titulo, ano):
+    """Filme SOLTO (video direto numa pasta como movies/ ou kids/movies/): cria
+    "Titulo (Ano)/" ao lado dele e leva video, legendas e imagens de mesmo nome
+    para dentro, com o nome padrao. Na raiz da fonte vai para movies/.
+    Fica no historico (da para desfazer). Devolve (pasta_logica_nova, None),
+    (None, None) se nao havia o que mover, ou (None, erro)."""
+    src = _sources.resolve(arquivo_logico)
+    if not src or src.get("kind") != "local":
+        return None, None
+    raiz, erro = _raiz_local(src["id"])
+    if erro:
+        return None, erro
+    rel = ("/" + str(arquivo_logico).strip("/"))[len(src["mount"]):].strip("/")
+    nome_base = nome_padrao(titulo, ano)
+    origem = _dentro(raiz, rel) if rel else None
+    if not nome_base or origem is None or not origem.is_file() \
+            or origem.suffix.lower() not in VIDEO_EXTENSIONS:
+        return None, None
+    pai = rel.rsplit("/", 1)[0] if "/" in rel else CONTAINER_FILMES
+    destino_rel = pai + "/" + nome_base
+    destino = _dentro(raiz, destino_rel)
+    if destino is None:
+        return None, "Nome inválido."
+    if destino.exists():
+        return None, "Já existe a pasta \"%s\". O filme continua solto." % nome_base
+    with _lock:
+        mov, erro = _executar(raiz, "arquivo", rel, destino_rel, nome_base)
+        if erro:
+            return None, erro
+        res = _resultado(src, raiz, rel, destino_rel, titulo, mov)
+        _remapear_banco(_logico(src, rel), _logico(src, destino_rel))
+        _registrar(src["id"], [res])
+    return _logico(src, destino_rel), None
+
+
 # ── Series: Titulo (Ano)/Season N/SxxExx - Titulo.ext ────────
 
 def _episodios_do_banco(serie_logico):

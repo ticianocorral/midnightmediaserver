@@ -124,6 +124,17 @@ MIT — veja [LICENSE](LICENSE). Histórico completo no changelog do próprio ap
 
 ## 📋 Changelog
 
+### v1.30 — Filmes soltos (kids, movies e shows) e ficha para eles
+
+- Vídeo solto em movies/, shows/ ou kids/ vira filme avulso, em vez de a pasta virar um filme só
+
+- Filmes soltos aparecem nos últimos adicionados e abrem a tela de info
+
+- Ao salvar capa e sinopse, o solto ganha a pasta Título (Ano) com legenda junto (fonte local)
+
+- Filmes soltos locais entram na revisão de pendentes
+
+
 ### v1.29.6 — Editor de capa e sinopse em uma tela só
 
 - O melhor resultado já vem escolhido: clique na capa, escolha a sinopse e salve

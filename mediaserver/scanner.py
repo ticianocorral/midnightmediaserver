@@ -178,6 +178,19 @@ def _index_tree(conn, root_path, root_name, entries,
                     and path.rsplit("/", 1)[0].rsplit("/", 1)[-1].lower() == PASTA_KIDS):
                 tv_dirs.add(path)
 
+    # Pastas-contêiner (movies/, shows/, tv shows/, kids/ e kids/<contêiner>):
+    # nunca são "o filme", mesmo com vídeos soltos dentro — os soltos são
+    # filmes avulsos (A-Z) e a pasta só os guarda.
+    def _e_conteiner(p):
+        pai = p.rsplit("/", 1)[0]
+        nome = p.rsplit("/", 1)[-1].lower()
+        if nome == PASTA_KIDS:
+            return pai in bases
+        if nome in nomes_conteiner:
+            return pai in bases or (pai.rsplit("/", 1)[0] in bases
+                                    and pai.rsplit("/", 1)[-1].lower() == PASTA_KIDS)
+        return False
+
     def _regiao(p):
         for tv in tv_dirs:
             if p == tv or p.startswith(tv + "/"):
@@ -207,7 +220,7 @@ def _index_tree(conn, root_path, root_name, entries,
     movie_dirs = set()
     ancestrais_de_filme = set()   # toda pasta que contem algum filme (O(1) no teste)
     for path in sorted(dirs, key=lambda p: p.count("/"), reverse=True):
-        if path == root_path or _regiao(path) == "tv":
+        if path == root_path or _regiao(path) == "tv" or _e_conteiner(path):
             continue
         tem_video = any(Path(n).suffix.lower() in VIDEO_EXTENSIONS
                         for n in files_by_parent.get(path, {}))
@@ -402,6 +415,23 @@ def _index_tree(conn, root_path, root_name, entries,
             (temp_path, nome, parent, depth,
              dirs[temp_path].get("ModTime", ""))
         )
+
+    # Pasta com vídeo solto (sem ser filme/série/temporada) precisa de linha em
+    # folders: é por ela que o filme avulso entra nas listagens e no perfil
+    # infantil. has_video=0 é o que a distingue de uma pasta de filme.
+    pais_de_soltos = {parent for parent, arqs in files_by_parent.items()
+                      if parent != root_path and parent in dirs
+                      and parent not in movie_dirs and parent not in series_dirs
+                      and parent not in temporada_dirs
+                      and any(Path(n).suffix.lower() in VIDEO_EXTENSIONS for n in arqs)}
+    for pasta in pais_de_soltos:
+        conn.execute(
+            """INSERT INTO folders (path, name, parent, depth, mod_time, has_video, tipo)
+               VALUES (?, ?, ?, ?, ?, 0, 'filme')
+               ON CONFLICT(path) DO UPDATE SET has_video=0""",
+            (pasta, dirs[pasta].get("Name", pasta.rsplit("/", 1)[-1]),
+             pasta.rsplit("/", 1)[0], pasta.count("/") - root_path.count("/"),
+             dirs[pasta].get("ModTime", "")))
 
     _sincronizar_kids(conn, like_root)
 

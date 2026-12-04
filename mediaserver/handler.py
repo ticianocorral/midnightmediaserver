@@ -688,6 +688,24 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
             return
         if self._infantil_fora(folder_path):
             return
+        solto = self._e_filme_solto(folder_path)
+        if solto:
+            # Filme avulso: a pasta "Titulo (Ano)" nasce agora, com o video e o
+            # que tem o mesmo nome; capa e sinopse vao para dentro dela.
+            dados, erro = _scraper.detalhes(tmdb_id, body.get("idioma"))
+            if erro or not dados or not dados.get("id"):
+                self._send_json({"status": "error", "error": erro or "TMDB nao devolveu dados"}, 502)
+                return
+            meta = _scraper.para_movie_meta(dados)
+            novo_path, aviso = _organizador.organizar_solto(
+                folder_path, meta.get("title"), meta.get("year"))
+            if novo_path:
+                folder_path = novo_path
+                body["substituir"] = True
+            else:
+                self._send_json({"status": "error", "error": aviso or
+                                 "Filme solto só pode virar pasta em fonte local."}, 400)
+                return
         if self._tipo_da_pasta(folder_path) == "serie":
             ok, erro, _n = _scraper.aplicar_serie(
                 folder_path, tmdb_id, body.get("idioma"), poster_path=body.get("poster_path"),
@@ -702,7 +720,12 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
             self._send_json({"status": "error", "error": erro}, 502)
             return
         novo_path, aviso = None, None
-        if body.get("substituir") and _sources.is_local(folder_path):
+        if solto:
+            novo_path = folder_path
+            src = _sources.resolve(folder_path)
+            if src and src.get("id"):
+                _scanner.start_background_scan(src["id"])
+        elif body.get("substituir") and _sources.is_local(folder_path):
             if self._tipo_da_pasta(folder_path) == "serie":
                 # Titulo (Ano)/Season N/SxxExx - Titulo.ext, no idioma escolhido
                 novo_path, aviso = _organizador.organizar_serie(folder_path)
@@ -714,6 +737,19 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
             if src and src.get("id"):
                 _scanner.start_background_scan(src["id"])
         self._send_json({"status": "ok", "novo_path": novo_path, "aviso": aviso})
+
+    @staticmethod
+    def _e_filme_solto(path):
+        """True se o path é um arquivo de vídeo solto (não uma pasta)."""
+        pasta, _, nome = str(path).rstrip("/").rpartition("/")
+        conn = get_db()
+        try:
+            return conn.execute(
+                "SELECT 1 FROM files fi JOIN folders fo ON fo.path = fi.folder_path "
+                "WHERE fi.folder_path=? AND fi.name=? AND fi.file_type='video' "
+                "AND fo.has_video=0", (pasta, nome)).fetchone() is not None
+        finally:
+            conn.close()
 
     def _renomear_pelo_titulo(self, folder_path):
         conn = get_db()

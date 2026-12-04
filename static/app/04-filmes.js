@@ -222,7 +222,7 @@
       // e a requisição seria desperdício.
       if (!isLocalPath(folderPath) && !_cachedSet.has(folderPath)
           && detail.video && detail.video.Name) {
-        const filePath = folderPath + '/' + detail.video.Name;
+        const filePath = detail.solto ? folderPath : folderPath + '/' + detail.video.Name;
         fetch('/api/check-cached?path=' + encodeURIComponent(filePath)).then(r => r.json()).then(d => {
           if (d.cached) _markCached(folderPath);
         }).catch(() => {});
@@ -236,13 +236,15 @@
       const fanart = detail.fanart;
       const subtitle = detail.subtitle;
       const nfo = detail.nfo;
+      // Filme solto: o path é o do arquivo; poster e legenda moram na pasta dele.
+      const baseArq = detail.solto ? detail.base : folderPath;
 
       // Guarda o que a TV vai mostrar. E aqui que poster, fanart e a ficha
       // existem — no player so ha o caminho do arquivo de video.
       _castArt = {
         folder: folderPath,
-        poster: poster ? folderPath + '/' + poster.Name : null,
-        fanart: fanart ? folderPath + '/' + fanart.Name : null,
+        poster: poster ? baseArq + '/' + poster.Name : null,
+        fanart: fanart ? baseArq + '/' + fanart.Name : null,
         year: year || null,
         studio: (nfo && nfo.studios && nfo.studios[0]) || null,
         plot: (nfo && (nfo.tagline || nfo.plot)) || null
@@ -250,9 +252,9 @@
 
       // Background fanart
       if (fanart) {
-        bg.style.backgroundImage = cssUrl(posterUrl(folderPath, fanart.Name));
+        bg.style.backgroundImage = cssUrl(posterUrl(baseArq, fanart.Name));
       } else if (poster) {
-        bg.style.backgroundImage = cssUrl(posterUrl(folderPath, poster.Name));
+        bg.style.backgroundImage = cssUrl(posterUrl(baseArq, poster.Name));
       }
 
       // Poster image
@@ -261,11 +263,11 @@
       // visivel no celular, onde o cartaz fica acima do titulo.
       const semCartaz = '<div class=\'placeholder\'><svg class=\'icon-svg\'><use href=\'#i-film\'></use></svg></div>';
       const posterImg = poster
-        ? '<img src="' + posterUrl(folderPath, poster.Name) + '" alt="' + escHtml(titleClean)
+        ? '<img src="' + posterUrl(baseArq, poster.Name) + '" alt="' + escHtml(titleClean)
           + '"' + attrAcao('imgSemCartaz', null, false, 'data-act-error') + '>'
         : semCartaz.replace(/'/g, '"');
 
-      const videoPath = video ? (folderPath + '/' + video.Name) : null;
+      const videoPath = video ? (detail.solto ? folderPath : (folderPath + '/' + video.Name)) : null;
 
       // ---- NFO RICH CONTENT ----
       let nfoHtml = '';
@@ -358,7 +360,7 @@
           ${year ? '<div class="badge">' + escHtml(year) + '</div>' : ''}
           <h1>${escHtml(titleClean)}</h1>
           <div class="movie-info-primary">
-            ${videoPath ? '<button class="btn-play"' + attrAcao('playFromInfo', subtitle ? [videoPath, titleClean, folderPath + '/' + subtitle.Name] : [videoPath, titleClean]) + '><svg class="icon-svg"><use href="#i-play"></use></svg> Assistir</button>' : '<button class="btn-play" disabled style="opacity:0.4"><svg class="icon-svg"><use href="#i-play"></use></svg> Indisponível</button>'}
+            ${videoPath ? '<button class="btn-play"' + attrAcao('playFromInfo', subtitle ? [videoPath, titleClean, baseArq + '/' + subtitle.Name] : [videoPath, titleClean]) + '><svg class="icon-svg"><use href="#i-play"></use></svg> Assistir</button>' : '<button class="btn-play" disabled style="opacity:0.4"><svg class="icon-svg"><use href="#i-play"></use></svg> Indisponível</button>'}
             ${isLocalPath(folderPath)
                 ? '<span class="offline-badge"><svg class="icon-svg"><use href="#i-hard-drive"></use></svg> Local</span>'
                 : (videoPath ? fichaBaixarHtml(folderPath) : '')}
@@ -417,7 +419,7 @@
         resumeBtn.innerHTML = '⏯ Continuar de ' + posStr + ' <span class="resume-pct">(' + pct + '%)</span>';
         resumeBtn.onclick = function() {
           const vPath = this.getAttribute('data-path');
-          if (vPath) playFromInfo(vPath, titleClean, subtitle ? (folderPath + '/' + subtitle.Name) : null, prog.position);
+          if (vPath) playFromInfo(vPath, titleClean, subtitle ? (baseArq + '/' + subtitle.Name) : null, prog.position);
         };
         // Insert before the first button
         actionsEl.insertBefore(resumeBtn, actionsEl.firstChild);
