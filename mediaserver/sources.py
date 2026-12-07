@@ -204,6 +204,7 @@ def add_source(name, raw_root, aceitar_pasta=False):
                 f"como acervo: o que estiver nela (filmes soltos ou uma pasta por "
                 f"filme) entra no catalogo.")
         catalog = root
+        _localfs.criar_pastas_padrao(catalog)
     else:
         _localfs.criar_pastas_padrao(catalog)
     descended = catalog != root
@@ -238,6 +239,38 @@ def add_source(name, raw_root, aceitar_pasta=False):
         except OSError as e:
             return None, f"Nao foi possivel gravar a configuracao: {e}"
     return source, None
+
+
+def _pasta_videos_do_sistema():
+    """Pasta de filmes/videos do usuario: ~/Movies no macOS, ~/Videos no resto."""
+    home = Path.home()
+    nomes = ("Movies",) if sys.platform == "darwin" else ("Videos", "V\u00eddeos")
+    for n in nomes:
+        if (home / n).is_dir():
+            return home / n
+    return home / nomes[0]
+
+
+def bootstrap_biblioteca_padrao():
+    """Primeira execucao: cria o pacote de pastas na pasta Filmes/Videos do
+    usuario e cadastra como biblioteca local. Roda uma vez so (marcador), para
+    nao recadastrar o que a pessoa removeu depois. Nunca derruba o servidor."""
+    marca = SOURCES_PATH.with_name("biblioteca-padrao.done")
+    try:
+        if marca.exists() or local_sources():
+            return None
+        pasta = _pasta_videos_do_sistema() / _localfs.catalog_dir_name()
+        pasta.mkdir(parents=True, exist_ok=True)
+        _localfs.criar_pastas_padrao(pasta)
+        fonte, err = add_source("Biblioteca local", str(pasta), aceitar_pasta=True)
+        if err:
+            print(f"[Midnight Media Server] Biblioteca padrao: {err}", flush=True)
+            return None
+        marca.write_text("1")
+        return fonte
+    except Exception as e:
+        print(f"[Midnight Media Server] Biblioteca padrao falhou: {e}", flush=True)
+        return None
 
 
 def remove_source(source_id):
