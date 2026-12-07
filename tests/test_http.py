@@ -136,3 +136,10 @@ def test_tv_boot_e_carimbado_e_repassa_o_carimbo_aos_arquivos_da_tv(admin):
     assert m, "tv-boot.js sem carimbo de versao"
     boot = admin.get("/static/tv-boot.js?v=%s" % m.group(1)).raw.decode()
     assert "_tvUrl(" in boot and "document.currentScript" in boot
+
+
+def test_embedded_subs_responde_json_mesmo_sem_faixas(admin):
+    # regressao: a rota ficou no do_HEAD e o GET devolvia 404
+    r = admin.get("/api/embedded-subs?path=%2FLocal%2Fnao-existe%2Ffilme.mkv")
+    assert r.status == 200
+    assert json.loads(r.raw) == {"tracks": [], "path": None}

@@ -64,6 +64,7 @@ from .paths import (
 )
 from . import keepawake
 from . import prepare
+from . import embutidas
 from .db import (
     em_pasta_kids,
     partir_caminho,
@@ -1690,8 +1691,31 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
             aviso("legenda: cache em disco nao gravou (disco cheio ou sem permissao?)", e)
         return raw
 
+    def _serve_subtitle_embutida(self, video, n):
+        """Faixa de legenda de dentro do video, como WebVTT."""
+        if not _sources.is_local(video):
+            self._send_error("Subtitle not found", 404)
+            return
+        real = _sources.local_real_path(video)
+        payload = embutidas.vtt(real, n) if real is not None and real.is_file() else None
+        if payload is None:
+            self._send_error("Subtitle not found", 404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/vtt; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self._send_media_cors()
+        self.send_header("Cache-Control", "max-age=3600")
+        self.end_headers()
+        if not self._head_only:
+            self.wfile.write(payload)
+
     def _serve_subtitle(self, path):
         """Serve a subtitle file, converting SRT→VTT if needed."""
+        virtual = embutidas.separa(path)
+        if virtual:
+            self._serve_subtitle_embutida(*virtual)
+            return
         # So legenda: sem isso a rota lia qualquer arquivo que o rclone alcance.
         if Path(str(path)).suffix.lower() not in SUBTITLE_EXTENSIONS:
             self._send_error("Subtitle not found", 404)
@@ -2909,6 +2933,24 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
             self.send_header("Cache-Control", "public, max-age=86400")
             self.end_headers()
             self.wfile.write(dados)
+            return
+
+        if path == "/api/embedded-subs":
+            file_path = params.get("path", [""])[0]
+            if not file_path:
+                self._send_error("Missing 'path' parameter", 400)
+                return
+            if self._so_infantil() and not self._permitido_infantil(file_path):
+                self._send_error("Legenda não disponível neste perfil", 403)
+                return
+            lista = []
+            if _sources.is_local(file_path):
+                real = _sources.local_real_path(file_path)
+                if real is not None and real.is_file():
+                    lista = embutidas.faixas(real)
+            pick = embutidas.escolhe(lista)
+            self._send_json({"tracks": lista,
+                             "path": (file_path + "#sub=%d" % pick["n"]) if pick else None})
             return
 
         # API: Subtitle (serve as WebVTT for browser)

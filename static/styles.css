@@ -2008,6 +2008,7 @@
     z-index: 20;
   }
   .ctrl-sub-menu.aberto { display: flex; }
+  #subtitleTrackMenu { max-height: 50vh; overflow-y: auto; min-width: 200px; }
   .ctrl-sub-menu-item {
     display: flex;
     align-items: center;
