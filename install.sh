@@ -232,19 +232,20 @@ mkdir -p "$HOME/.cache/media-server/subs"
 ok "Diretórios de cache prontos (~/.cache/media-server)"
 
 if [ "$PLATAFORMA" = "macos" ]; then
-    # ─── 6a. Wrapper nativo (nome legível no Activity Monitor) ──
-    WRAPPER="$DIR/media-server"
+    # ─── 6a. App nativo (nome e ícone em Itens de Login / permissões) ──
+    # build-macos.sh monta "Midnight Media Server.app" com o wrapper dentro;
+    # a última linha da saída é o caminho do executável.
+    WRAPPER=""
     if command -v clang >/dev/null 2>&1; then
-        if [ ! -x "$WRAPPER" ] || [ "$DIR/media-server.c" -nt "$WRAPPER" ]; then
-            info "Compilando wrapper nativo (media-server)..."
-            clang -O2 -o "$WRAPPER" "$DIR/media-server.c" && chmod +x "$WRAPPER" \
-                && ok "Wrapper compilado" \
-                || aviso "Falha ao compilar wrapper — usará python3 direto"
+        info "Montando o app nativo (Midnight Media Server.app)..."
+        if SAIDA_APP="$(PYTHON="$PYTHON" bash "$DIR/build-macos.sh")"; then
+            WRAPPER="$(printf '%s\n' "$SAIDA_APP" | tail -1)"
+            ok "App nativo pronto"
         else
-            ok "Wrapper nativo: $WRAPPER"
+            aviso "Falha ao montar o app nativo — usará python3 direto"
         fi
     else
-        aviso "clang não encontrado — usará python3 direto (sem nome legível)"
+        aviso "clang não encontrado — usará python3 direto (sem nome nem ícone do app)"
     fi
 
     # PATH do serviço: o rclone tanto pode estar num prefixo do Homebrew quanto
@@ -258,7 +259,7 @@ if [ "$PLATAFORMA" = "macos" ]; then
         LAUNCH_PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     fi
 
-    if [ -x "$WRAPPER" ]; then
+    if [ -n "$WRAPPER" ] && [ -x "$WRAPPER" ]; then
         PROGRAM_ARGS="<string>$WRAPPER</string>"
     else
         PROGRAM_ARGS="<string>$PYTHON</string>
@@ -275,6 +276,10 @@ if [ "$PLATAFORMA" = "macos" ]; then
 <dict>
     <key>Label</key>
     <string>com.mediaserver</string>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>com.mediaserver.app</string>
+    </array>
     <key>ProgramArguments</key>
     <array>
         $PROGRAM_ARGS
