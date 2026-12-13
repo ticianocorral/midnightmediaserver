@@ -6,7 +6,8 @@
 # com Info.plist, icone e assinatura ad hoc. Assim o macOS mostra nome e icone
 # do app em Itens de Login / Itens em Segundo Plano e nas permissoes
 # (Privacidade e Seguranca), em vez de um binario solto chamado "media-server".
-# O processo continua aparecendo como "media-server" no Monitor de Atividade.
+# O executavel tambem se chama "Midnight Media Server": para item sem
+# desenvolvedor identificado, os Ajustes mostram o nome do executavel.
 #
 # Uso: build-macos.sh            (imprime no fim o caminho do executavel)
 # Compatível com bash 3.2 (nativo do macOS).
@@ -15,7 +16,8 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC="$DIR/media-server.c"
 APP="$DIR/Midnight Media Server.app"
-BIN="$APP/Contents/MacOS/media-server"
+EXEC="Midnight Media Server"
+BIN="$APP/Contents/MacOS/$EXEC"
 BUNDLE_ID="com.mediaserver.app"
 
 if [ ! -f "$SRC" ]; then
@@ -31,6 +33,7 @@ fi
 VERSAO="$(sed -n 's/^__version__ *= *["'\'']\([^"'\'']*\)["'\''].*/\1/p' "$DIR/mediaserver/__init__.py" | head -1)"
 [ -n "$VERSAO" ] || VERSAO="0.0.0"
 
+rm -rf "$APP/Contents/MacOS"   # tira executaveis de nome antigo
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 clang -O2 -o "$BIN" "$SRC"
 chmod +x "$BIN"
@@ -61,7 +64,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST_EOF
     <key>CFBundleIdentifier</key>
     <string>$BUNDLE_ID</string>
     <key>CFBundleExecutable</key>
-    <string>media-server</string>
+    <string>$EXEC</string>
     <key>CFBundleIconFile</key>
     <string>app</string>
     <key>CFBundlePackageType</key>

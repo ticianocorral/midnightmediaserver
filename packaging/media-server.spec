@@ -50,7 +50,9 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="media-server",
+    # macOS: os Ajustes (Itens de Inicio) mostram o nome do executavel de app
+    # sem desenvolvedor identificado, entao ele leva o nome do app.
+    name="Midnight Media Server" if sys.platform == "darwin" else "media-server",
     console=False,      # sem janela de console no Windows; o log vai para o arquivo
     icon=icone,
 )

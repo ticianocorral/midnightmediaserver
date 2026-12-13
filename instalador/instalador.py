@@ -172,7 +172,7 @@ def passo_servico(log, rclone, iniciar_com_o_sistema=True):
         la = HOME / "Library" / "LaunchAgents"
         la.mkdir(parents=True, exist_ok=True)
         # App nativo (nome e icone em Itens de Login e nas permissoes do macOS)
-        wrapper = RAIZ / "Midnight Media Server.app" / "Contents" / "MacOS" / "media-server"
+        wrapper = RAIZ / "Midnight Media Server.app" / "Contents" / "MacOS" / "Midnight Media Server"
         if shutil.which("clang") and (RAIZ / "build-macos.sh").exists():
             r = executar(["bash", str(RAIZ / "build-macos.sh")], env=dict(os.environ, PYTHON=py))
             log("App nativo montado" if r.returncode == 0 else "Sem app nativo (usando python3 direto)")
