@@ -85,6 +85,10 @@ PLIST_EOF
 codesign --force --sign - --identifier "$BUNDLE_ID" "$APP" >/dev/null 2>&1 \
     || echo "! codesign falhou (o app funciona, mas pode aparecer sem nome)" >&2
 
+# Registra no LaunchServices: os Ajustes acham o app (nome e icone) pelo bundle id.
+LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+[ -x "$LSR" ] && "$LSR" -f "$APP" >/dev/null 2>&1 || true
+
 # O binario solto antigo nao e mais usado.
 rm -f "$DIR/media-server"
 
