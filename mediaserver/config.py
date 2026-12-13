@@ -166,7 +166,10 @@ ACCOUNT_PATHS = frozenset({
 # Rotas que o Chromecast busca sozinho: liberadas por token assinado.
 # /api/prepared e servido com o token do path ORIGINAL — o receptor nao
 # conhece o arquivo convertido; o mapeamento mora no prepare.py.
-TOKEN_PATHS = frozenset({"/api/stream", "/api/subtitle", "/api/prepared"})
+# /api/assistindo: o app da TV (sem cookie) avisa "player aberto" com o mesmo
+# token do filme.
+TOKEN_PATHS = frozenset({"/api/stream", "/api/subtitle", "/api/prepared",
+                         "/api/assistindo"})
 
 # Rotas restritas a administradores.
 # Apontar o servidor para uma pasta do computador expoe aquele diretorio na LAN

@@ -1357,8 +1357,9 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
             return
 
         try:
-            # Enquanto os bytes do video saem daqui, o Mac nao pode dormir.
-            with keepawake.while_streaming():
+            # Enquanto os bytes do video saem daqui, o Mac nao pode dormir
+            # (imagem do catalogo passa pelo mesmo caminho e nao conta).
+            with keepawake.while_streaming(ativo=not cache_imagem):
                 with open(real, "rb") as f:
                     f.seek(start)
                     remaining = length
@@ -2704,6 +2705,11 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
                 )
                 conn.commit()
                 conn.close()
+                # Player avisando onde esta = tem video tocando (o Chromecast
+                # manda a cada 30s): segura a suspensao mesmo com o buffer
+                # cheio e nenhum byte saindo agora.
+                if 0 < position < duration:
+                    keepawake.touch()
                 self._send_json({"status": "ok"})
             except Exception as e:
                 self._send_exception(e)
@@ -2855,6 +2861,7 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         "/api/stream": "_get_api_stream",
         "/api/prepared": "_get_api_prepared",
         "/api/prepare-status": "_get_api_prepare_status",
+        "/api/assistindo": "_get_api_assistindo",
         "/api/info": "_get_api_info",
         "/api/rclone/status": "_get_api_rclone_status",
     }

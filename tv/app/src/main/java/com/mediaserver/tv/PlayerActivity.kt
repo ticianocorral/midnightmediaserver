@@ -84,6 +84,30 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    // Filme aberto aqui — tocando OU pausado — nao e ocioso: avisa o servidor
+    // a cada minuto para o Mac nao suspender. Vai no mesmo token assinado do
+    // filme (o app nao tem cookie). Saiu do player, os avisos param.
+    private val avisoAssistindo = object : Runnable {
+        override fun run() {
+            fila.getOrNull(indice)?.url?.let { url ->
+                val aviso = Uri.parse(url).buildUpon().path("/api/assistindo").build().toString()
+                lifecycleScope.launch(Dispatchers.IO) {
+                    try {
+                        (URL(aviso).openConnection() as java.net.HttpURLConnection).run {
+                            connectTimeout = 8000
+                            readTimeout = 8000
+                            inputStream.use { it.readBytes() }
+                            disconnect()
+                        }
+                    } catch (e: Exception) {
+                        Log.w("Midnight Media Server", "aviso de player aberto falhou: $e")
+                    }
+                }
+            }
+            handler.postDelayed(this, 60_000)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_player)
@@ -159,6 +183,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         montarCartaoProximo()
         handler.post(vigia)
+        handler.post(avisoAssistindo)
     }
 
     private fun montarItem(url: String, legenda: String): MediaItem =
@@ -443,6 +468,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         handler.removeCallbacks(vigia)
+        handler.removeCallbacks(avisoAssistindo)
         player?.release()
         player = null
     }
