@@ -61,6 +61,7 @@ SCHEMA = """
         cast_list TEXT,
         video_info TEXT,
         audio_info TEXT,
+        extras TEXT,
         updated_at REAL NOT NULL DEFAULT 0
     );
 
@@ -247,6 +248,12 @@ def init_db():
     try:
         conn.execute(
             "ALTER TABLE folders ADD COLUMN tipo TEXT NOT NULL DEFAULT 'filme'")
+    except sqlite3.OperationalError:
+        pass  # coluna ja existe
+    # Migracao: movie_meta nao guardava duracao, pais, estudio, titulo original,
+    # estreia... NULL = ainda nao lido; a proxima varredura completa (nfo.py).
+    try:
+        conn.execute("ALTER TABLE movie_meta ADD COLUMN extras TEXT")
     except sqlite3.OperationalError:
         pass  # coluna ja existe
     # Migracao: a tabela files nao tinha chave por (pasta, arquivo) e rescans

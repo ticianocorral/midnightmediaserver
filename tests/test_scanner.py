@@ -78,6 +78,60 @@ def test_metadado_some_quando_o_nfo_local_e_apagado(acervo):
     assert not _consulta("SELECT 1 FROM movie_meta WHERE folder_path=?", folder)
 
 
+_NFO_COMPLETO = """<movie><title>%s</title><originaltitle>Original</originaltitle><year>%s</year>
+<runtime>91</runtime><premiered>1986-11-09</premiered><country>Brazil</country><country>Mexico</country>
+<studio>Estudio A</studio><mpaa>16</mpaa><tag>slasher</tag><tmdbid>377</tmdbid></movie>"""
+
+
+def _completo(d):
+    return (d["originaltitle"], d["runtime"], d["premiered"], d["country"], d["studios"],
+            d["mpaa"], d["tags"], d["tmdbid"])
+
+
+def test_ficha_recebe_o_nfo_completo_do_banco(acervo):
+    # regressao: duracao, pais, estudio etc. sumiam depois que o filme era indexado
+    from mediaserver import nfo, queries
+    _arq(acervo / "Movies" / "Filme 6 (1986)" / "Filme 6.nfo", (_NFO_COMPLETO % ("Filme 6", "1986")).encode())
+    scanner.scan_all()
+    folder = _consulta("SELECT path FROM folders WHERE path LIKE ?", "%/Filme 6 (1986)")[0]["path"]
+    esperado = ("Original", "91", "1986-11-09", ["Brazil", "Mexico"], ["Estudio A"], "16", ["slasher"], "377")
+    assert _completo(nfo._fetch_nfo_from_db(folder)) == esperado
+    assert _completo(queries.cached_movie_detail(folder)["nfo"]) == esperado
+
+
+def test_catalogo_antigo_e_completado_sem_perder_correcao_manual(acervo):
+    from mediaserver import nfo
+    for n in (7, 8):
+        _arq(acervo / "Movies" / ("Filme %d (198%d)" % (n, n)) / ("Filme %d.nfo" % n),
+             (_NFO_COMPLETO % ("Filme %d" % n, "198%d" % n)).encode())
+    scanner.scan_all()
+    p7, p8 = [_consulta("SELECT path FROM folders WHERE path LIKE ?", "%%/Filme %d (198%d)" % (n, n))[0]["path"]
+              for n in (7, 8)]
+    conn = db.get_db()
+    # banco de antes da coluna: 7 com a sinopse corrigida; 8 identificado como outro filme
+    conn.execute("UPDATE movie_meta SET extras=NULL, plot='Corrigida' WHERE folder_path=?", (p7,))
+    conn.execute("UPDATE movie_meta SET extras=NULL, title='Outro' WHERE folder_path=?", (p8,))
+    conn.commit()
+    conn.close()
+    scanner.scan_all()
+    d7, d8 = nfo._fetch_nfo_from_db(p7), nfo._fetch_nfo_from_db(p8)
+    assert d7["runtime"] == "91" and d7["plot"] == "Corrigida"
+    assert d8["title"] == "Outro" and d8["runtime"] is None and d8["country"] == []
+
+
+def test_banco_antigo_ganha_a_coluna_extras(tmp_path, monkeypatch):
+    alvo = tmp_path / "antigo.db"
+    c = sqlite3.connect(str(alvo))
+    c.executescript(db.SCHEMA.replace("        extras TEXT,\n", ""))
+    c.execute("INSERT INTO movie_meta (folder_path, title) VALUES ('/a', 'A')")
+    c.commit()
+    c.close()
+    monkeypatch.setattr(db, "DB_PATH", alvo)
+    db.init_db()
+    db.init_db()
+    assert [tuple(r) for r in _consulta("SELECT title, extras FROM movie_meta")] == [("A", None)]
+
+
 def test_scan_sem_nuvem_nao_derruba_as_fontes_locais(acervo):
     # regressao: scan_cloud levantava CaminhoInvalido e scan_all abortava
     assert scanner.scan_cloud() is False
