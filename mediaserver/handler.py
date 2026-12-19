@@ -65,6 +65,7 @@ from .paths import (
 from . import keepawake
 from . import prepare
 from . import embutidas
+from . import parear as _parear
 from .db import (
     em_pasta_kids,
     partir_caminho,
@@ -107,7 +108,7 @@ from .auth import (
     _record_login_failure,
     _clear_login_failures,
 )
-from .templates import _login_page, _profiles_page
+from .templates import _login_page, _profiles_page, _tv_page
 from .rclone import (
     run_rclone_cmd,
     _mark_file_cached,
@@ -824,6 +825,40 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
 
     def _handle_profiles_list(self):
         self._perfis_resposta()
+
+    # ── Pareamento do app da TV (ver parear.py) ─────────────
+    def _handle_tv_parear(self):
+        pedido = _parear.pedir((self._read_json_body() or {}).get("nome"))
+        if pedido is None:
+            self._send_json({"status": "error", "error":
+                             "Muitas TVs pedindo agora. Tente de novo em alguns minutos."}, 429)
+            return
+        self._send_json({"status": "ok", **pedido})
+
+    def _handle_tv_parear_estado(self):
+        estado = _parear.estado((self._read_json_body() or {}).get("id"))
+        if estado == "aprovado":
+            # Sessao da conta, sem perfil: a TV escolhe o perfil (e digita o PIN) no controle.
+            self._start_session("")
+        self._send_json({"status": "ok", "estado": estado})
+
+    def _get_tv(self, path, params):
+        """GET /tv"""
+        codigo = _parear.normalizar(params.get("c", [""])[0])
+        self._send_html(_tv_page(codigo, _parear.nome_do_pedido(codigo) if codigo else None))
+
+    def _handle_tv_aprovar(self):
+        # Formulario HTML simples (sem JS): corpo application/x-www-form-urlencoded.
+        try:
+            tamanho = min(int(self.headers.get("Content-Length", 0) or 0), 1024)
+        except ValueError:
+            tamanho = 0
+        corpo = self.rfile.read(tamanho).decode("utf-8", "replace") if tamanho > 0 else ""
+        self._body_lido += tamanho
+        codigo = urllib.parse.parse_qs(corpo).get("codigo", [""])[0]
+        nome = _parear.aprovar(codigo)
+        self._send_html(_tv_page(_parear.normalizar(codigo), None, liberada=nome,
+                                 erro=nome is None))
 
     def _handle_profile_select(self):
         """Escolhe o perfil da sessao. Perfil com PIN pede os 4 numeros."""
@@ -2646,6 +2681,18 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
             self._handle_profile_select()
             return
 
+        if path == "/api/tv/parear":
+            self._handle_tv_parear()
+            return
+
+        if path == "/api/tv/parear/estado":
+            self._handle_tv_parear_estado()
+            return
+
+        if path == "/api/tv/aprovar":
+            self._handle_tv_aprovar()
+            return
+
         if path == "/api/profiles/leave":
             self._handle_profile_leave()
             return
@@ -2791,6 +2838,7 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         "/api/organizar/historico": "_get_api_organizar_historico",
         "/api/profiles": "_get_api_profiles",
         "/perfis": "_get_perfis",
+        "/tv": "_get_tv",
     }
 
     # Rotas GET depois do guard de escrita: caminho -> metodo. Cada metodo e _get_<caminho>.
