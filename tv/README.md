@@ -54,8 +54,31 @@ build") e a depuração por rede. Então, no computador:
 
 ```bash
 adb connect <ip-da-tv>:5555
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/web/debug/app-web-debug.apk
 ```
+
+## Duas versões do app
+
+O projeto gera dois apps, que podem ficar instalados juntos na mesma TV:
+
+| Versão | Pacote | O que é |
+| --- | --- | --- |
+| `web` | `com.mediaserver.tv` | O app de sempre: o site dentro de uma WebView. |
+| `nativo` | `com.mediaserver.tv.nativo` | Telas feitas para o controle remoto, em Kotlin. Aparece como "Midnight (nativo)". |
+
+As duas usam o mesmo player e a mesma busca do servidor na rede. Para gerar e
+instalar a nativa:
+
+```bash
+gradle :app:assembleNativoDebug
+adb install -r app/build/outputs/apk/nativo/debug/app-nativo-debug.apk
+```
+
+Na primeira vez, o app nativo mostra um código de 6 letras e um QR. Um
+administrador abre `http://<ip-do-servidor>:9187/tv` no celular ou no
+computador, já logado, e libera a TV com esse código. Ninguém digita senha no
+controle: a TV recebe a sessão da conta e cada pessoa escolhe o próprio perfil
+(com o PIN, se tiver).
 
 ## Primeiro uso
 

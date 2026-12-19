@@ -17,5 +17,20 @@ def test_backup_do_android_desligado_para_nao_vazar_a_sessao():
 
 
 def test_atividade_do_player_nao_e_exportada():
+    # O manifesto comum (player, busca do servidor) nao exporta nada; cada versao do
+    # app (web e nativo) exporta so a propria tela inicial (MAIN/LEANBACK).
     xml = (RAIZ / "AndroidManifest.xml").read_text(encoding="utf-8")
-    assert xml.count('android:exported="true"') == 1        # so a tela inicial (MAIN/LEANBACK)
+    assert 'android:exported="true"' not in xml
+    for versao in ("web", "nativo"):
+        v = (RAIZ.parent / versao / "AndroidManifest.xml").read_text(encoding="utf-8")
+        assert v.count('android:exported="true"') == 1, versao
+
+
+def test_app_nativo_instala_ao_lado_do_antigo():
+    gradle = (RAIZ.parent.parent / "build.gradle.kts").read_text(encoding="utf-8")
+    assert 'applicationIdSuffix = ".nativo"' in gradle
+
+
+def test_app_nativo_nao_busca_imagens_fora_da_rede():
+    kt = (RAIZ.parent / "nativo" / "java" / "com" / "mediaserver" / "tv" / "nativo" / "TelaFicha.kt").read_text(encoding="utf-8")
+    assert 'thumb.startsWith("http") -> null' in kt

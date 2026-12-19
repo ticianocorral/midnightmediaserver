@@ -12,8 +12,22 @@ android {
         // 21 cobre praticamente toda Android TV em uso, inclusive caixas antigas.
         minSdk = 21
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
+    }
+
+    // Duas versoes do app, instaladas lado a lado:
+    //   web     o app de sempre (WebView do site com ?tv=1) — com.mediaserver.tv
+    //   nativo  a interface feita para a TV, em Kotlin — com.mediaserver.tv.nativo
+    // As duas usam o mesmo player (PlayerActivity) e a mesma busca do servidor.
+    flavorDimensions += "ui"
+    productFlavors {
+        create("web") { dimension = "ui" }
+        create("nativo") {
+            dimension = "ui"
+            applicationIdSuffix = ".nativo"
+            versionNameSuffix = "-nativo"
+        }
     }
 
     buildTypes {
@@ -39,4 +53,9 @@ dependencies {
     // WebView nao faz de forma confiavel.
     implementation("androidx.media3:media3-exoplayer:1.3.1")
     implementation("androidx.media3:media3-ui:1.3.1")
+
+    // So no app nativo: rede com a sessao guardada, capas e o QR do pareamento.
+    "nativoImplementation"("com.squareup.okhttp3:okhttp:4.12.0")
+    "nativoImplementation"("io.coil-kt:coil:2.6.0")
+    "nativoImplementation"("com.google.zxing:core:3.4.1")
 }
