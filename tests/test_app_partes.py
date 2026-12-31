@@ -86,7 +86,7 @@ def test_toda_acao_usada_esta_na_lista_permitida():
     usadas = set(re.findall(r"data-act(?:-[a-z]+)?=\\?\"([A-Za-z_]\w*)\\?\"", textos))
     usadas |= set(re.findall(r"attrAcao\('([A-Za-z_]\w*)'", textos))
     usadas |= set(re.findall(r"&quot;n&quot;:&quot;([A-Za-z_]\w*)&quot;", textos))
-    usadas |= {"selectSubtitleSize", "selectSubtitleColor"}               # passadas como aoEscolher
+    usadas |= {"selectSubtitleSize", "selectSubtitleColor", "selectSubtitleTrack"}               # passadas como aoEscolher
     faltam = sorted(usadas - _acoes_permitidas())
     assert not faltam, "acoes usadas no HTML mas fora de ACOES (o clique nao faria nada): %s" % faltam
 

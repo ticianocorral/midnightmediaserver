@@ -81,6 +81,8 @@ def _registrar_inicio_mac():
     plist = la / (ROTULO_MAC + ".plist")
     dados = {
         "Label": ROTULO_MAC,
+        # Itens de Login mostram nome e icone do app, nao o binario solto
+        "AssociatedBundleIdentifiers": ["com.mediaserver.app"],
         "ProgramArguments": [sys.executable, "--servidor"],
         "RunAtLoad": True,
         "KeepAlive": True,

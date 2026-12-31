@@ -3,7 +3,7 @@
 Metodos _get_<caminho> chamados pela tabela de rotas do MediaServerHandler (handler.py).
 """
 
-from .. import prepare
+from .. import keepawake, prepare
 
 
 class MidiaRotas:
@@ -35,6 +35,15 @@ class MidiaRotas:
             return
         self._serve_prepared(file_path)
         return
+
+    # API: "tem um filme aberto no player" (tocando OU pausado). O player
+    # chama a cada minuto enquanto esta aberto; isso segura a suspensao do
+    # Mac — pausado tambem nao e ocioso. Fechou o player, os avisos param e
+    # a suspensao volta depois da carencia do keepawake.
+    def _get_api_assistindo(self, path, params):
+        """GET /api/assistindo"""
+        keepawake.touch()
+        self._send_json({"status": "ok"})
 
     # API: Progresso do preparo para a TV
     def _get_api_prepare_status(self, path, params):

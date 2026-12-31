@@ -36,7 +36,13 @@ class SetupActivity : AppCompatActivity() {
         achados.removeAllViews()
         estado.setText(R.string.procurando)
         lifecycleScope.launch {
-            val lista = Servidor.procurarDetalhado()
+            // Primeiro o anuncio Bonjour do Mac: uma mensagem so na rede. A varredura
+            // (um pedido para cada endereco da faixa) pesa no Wi-Fi de uma TV fraca, e
+            // fica como ultimo recurso.
+            var lista = Servidor.procurarViaBonjour(this@SetupActivity)
+                ?.let { base -> Servidor.identificar(base)?.let { listOf(Servidor.Achado(base, it)) } }
+                ?: emptyList()
+            if (lista.isEmpty()) lista = Servidor.procurarDetalhado()
             if (lista.isEmpty()) {
                 estado.setText(R.string.nenhum)
                 return@launch
@@ -66,7 +72,8 @@ class SetupActivity : AppCompatActivity() {
                 return@launch
             }
             Servidor.salvar(this@SetupActivity, base, Servidor.identificar(base))
-            startActivity(Intent(this@SetupActivity, MainActivity::class.java))
+            // Volta para a tela inicial do app.
+            packageManager.getLaunchIntentForPackage(packageName)?.let { startActivity(it) }
             finish()
         }
     }

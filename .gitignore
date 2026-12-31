@@ -17,8 +17,9 @@ build/
 *.so
 *.pkl
 
-# ⚙️ Wrapper nativo macOS (compilado via build-macos.sh)
+# ⚙️ App nativo macOS (montado via build-macos.sh)
 media-server
+Midnight Media Server.app/
 zaparoo-watchdog
 
 # ⚙️ Virtualenv

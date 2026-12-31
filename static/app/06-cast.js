@@ -591,7 +591,11 @@
     // outro sem voltar para a página.
     const fila = await _tvMontarFila(filePath, assinada);
     window.MediaServerTV.play(JSON.stringify({
-      path: filePath,
+      // "path" é a CHAVE do progresso, não o arquivo: o player nativo a
+      // devolve (tvPlaybackEnded) e grava o progresso com ela. Filme em
+      // pasta tem a pasta como chave; mandar o arquivo gravava numa linha
+      // que a ficha nunca lia. Episódio e filme solto: é o próprio arquivo.
+      path: _currentPlayFolder || filePath,
       fila: fila,
       url: assinada('/api/stream', filePath, tokens.t),
       legenda: (subtitlePath && tokens.sub)
@@ -688,7 +692,74 @@
     } catch (e) {}
   }
 
-  function playMovie(filePath, movieName, subtitlePath, resumePosition, progressKey) {
+  // Sem .srt ao lado do filme, procura legenda embutida no arquivo (local):
+  // o servidor lista as faixas; o caminho virtual "<video>#sub=N" vai para o
+  // /api/subtitle. A escolha por idioma fica salva e vale para o proximo filme.
+  let _faixasEmb = [];       // faixas embutidas do video em reproducao
+  let _faixaEmbAtual = null; // n da faixa em uso
+
+  async function playMovie(filePath, movieName, subtitlePath, resumePosition, progressKey) {
+    _faixasEmb = [];
+    _faixaEmbAtual = null;
+    if (!subtitlePath && isLocalPath(filePath)) {
+      try {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), 8000);
+        const r = await fetch('/api/embedded-subs?path=' + encodeURIComponent(filePath), { signal: ctl.signal });
+        clearTimeout(t);
+        if (r.ok) {
+          const d = await r.json();
+          _faixasEmb = d.tracks || [];
+          let n = d.path ? Number(d.path.split('#sub=')[1]) : null;
+          let salvo = null;
+          try { salvo = localStorage.getItem('media_server_sub_lang'); } catch (e) {}
+          const pref = salvo && _faixasEmb.find(f => f.lang === salvo);
+          if (pref) n = pref.n;
+          if (n !== null && !isNaN(n)) {
+            _faixaEmbAtual = n;
+            subtitlePath = filePath + '#sub=' + n;
+          }
+        }
+      } catch (e) { /* sem legenda embutida: segue sem */ }
+    }
+    _playMovieInterno(filePath, movieName, subtitlePath, resumePosition, progressKey);
+    _renderMenuIdioma();
+  }
+
+  function _nomeFaixa(f) {
+    return f.title || f.lang.toUpperCase() || ('Faixa ' + (f.n + 1));
+  }
+
+  function _renderMenuIdioma() {
+    const wrap = document.getElementById('subtitleTrackWrap');
+    if (!wrap) return;
+    wrap.style.display = _faixasEmb.length > 1 ? '' : 'none';
+    const lista = _faixasEmb;
+    const atual = lista.findIndex(f => f.n === _faixaEmbAtual);
+    _renderSubtitleMenu('subtitleTrackMenu',
+      lista.map(f => ({ nome: escHtml(_nomeFaixa(f)) })), atual, 'selectSubtitleTrack');
+  }
+
+  function toggleSubtitleTrackMenu(ev) {
+    if (ev) ev.stopPropagation();
+    fecharSubtitleMenus('subtitleTrackMenu');
+    document.getElementById('subtitleTrackMenu').classList.toggle('aberto');
+    showControls();
+  }
+
+  function selectSubtitleTrack(i) {
+    const f = _faixasEmb[i];
+    if (!f) return;
+    _faixaEmbAtual = f.n;
+    try { localStorage.setItem('media_server_sub_lang', f.lang); } catch (e) {}
+    currentSubtitlePath = currentVideoPath + '#sub=' + f.n;
+    _applySubtitleTrack(currentSubtitlePath);
+    _renderMenuIdioma();
+    fecharSubtitleMenus();
+    showToast('💬 Legenda: ' + _nomeFaixa(f) + (_isCasting() ? ' (na TV vale no próximo filme)' : ''), 'info');
+  }
+
+  function _playMovieInterno(filePath, movieName, subtitlePath, resumePosition, progressKey) {
     const overlay = document.getElementById('playerOverlay');
     const video = document.getElementById('videoPlayer');
     const loading = document.getElementById('playerLoading');
@@ -990,7 +1061,7 @@
     if (currentVideoPath) {
       const movieTitle = document.getElementById('playerMovieName');
       const name = movieTitle.textContent;
-      playMovie(currentVideoPath, name, currentSubtitlePath);
+      playMovie(currentVideoPath, name, currentSubtitlePath, null, _currentPlayFolder || undefined);
     }
   }
 
@@ -1186,7 +1257,7 @@
   }
 
   function fecharSubtitleMenus(exceto) {
-    ['subtitleSizeMenu', 'subtitleColorMenu'].forEach(function (id) {
+    ['subtitleSizeMenu', 'subtitleColorMenu', 'subtitleTrackMenu'].forEach(function (id) {
       if (id === exceto) return;
       const m = document.getElementById(id);
       if (m) m.classList.remove('aberto');

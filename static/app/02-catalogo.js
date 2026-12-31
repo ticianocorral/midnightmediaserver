@@ -357,7 +357,9 @@
             ? m.serie + ' · ' + m.temporada + ' · ' + m.episodio
             : m.name;
           linhas += '<button class="episodio-linha"'
-            + attrAcao('playMovie', [m.path, rotulo, m.subtitle ? m.subtitle : null, Math.floor(m.position)]) + '>'
+            // m.path é a chave do progresso (o arquivo): sem passá-la, o
+            // player gravava na pasta e a linha nunca saía da home.
+            + attrAcao('playMovie', [m.path, rotulo, m.subtitle ? m.subtitle : null, Math.floor(m.position), m.path]) + '>'
             + '<span class="episodio-play"><svg class="icon-svg"><use href="#i-play"></use></svg></span>'
             + '<span class="episodio-titulo">' + escHtml(rotulo)
             + ' <span class="episodio-tamanho">' + posStr + ' assistido</span></span>'

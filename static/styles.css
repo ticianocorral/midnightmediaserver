@@ -2008,6 +2008,7 @@
     z-index: 20;
   }
   .ctrl-sub-menu.aberto { display: flex; }
+  #subtitleTrackMenu { max-height: 50vh; overflow-y: auto; min-width: 200px; }
   .ctrl-sub-menu-item {
     display: flex;
     align-items: center;
@@ -2594,23 +2595,23 @@ button, input, select, textarea { font-family: inherit; }
 
 /* Cartão "Próximo episódio" no player (navegador/AirPlay). */
 .proximo-card {
-  position: absolute; right: 32px; bottom: 120px; z-index: 30; width: min(320px, calc(100% - 48px));
+  position: absolute; right: 24px; bottom: 100px; z-index: 30; width: min(220px, calc(100% - 32px));
   background: rgba(14,14,16,0.92); border: 1px solid var(--panel-edge); border-radius: 6px;
-  box-shadow: 0 3px 0 0 rgba(0,0,0,.65); padding: 16px 18px;
+  box-shadow: 0 2px 0 0 rgba(0,0,0,.65); padding: 10px 12px;
 }
-.proximo-rotulo { font-size: 12px; color: var(--text2); letter-spacing: .04em; }
-.proximo-titulo { margin-top: 4px; font-size: 17px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proximo-conta { margin-top: 2px; font-size: 14px; color: var(--cream); }
-.proximo-acoes { display: flex; gap: 8px; margin-top: 12px; }
+.proximo-rotulo { font-size: 10px; color: var(--text2); letter-spacing: .04em; }
+.proximo-titulo { margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proximo-conta { margin-top: 1px; font-size: 12px; color: var(--cream); }
+.proximo-acoes { display: flex; gap: 6px; margin-top: 8px; }
 .proximo-btn {
-  flex: 1; padding: 10px 12px; border-radius: 4px; border: 1px solid var(--panel-edge);
-  background: var(--panel); color: var(--text); font: inherit; font-weight: 600; font-size: 14px; cursor: pointer;
+  flex: 1; padding: 6px 8px; border-radius: 4px; border: 1px solid var(--panel-edge);
+  background: var(--panel); color: var(--text); font: inherit; font-weight: 600; font-size: 12px; cursor: pointer;
 }
 .proximo-btn:hover { background: var(--panel-edge); }
 .proximo-btn.primario { background: var(--primary); border-color: transparent; color: #fff; }
 .proximo-btn.primario:hover { background: var(--primary-hover); }
 .proximo-btn:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
-@media (max-width: 700px) { .proximo-card { right: 12px; bottom: 100px; } }
+@media (max-width: 700px) { .proximo-card { right: 10px; bottom: 84px; width: min(200px, calc(100% - 20px)); } }
 
 /* Primeiro uso: acervo vazio e seletor de pasta */
 .empty-state.onboarding { padding: 56px 20px; }

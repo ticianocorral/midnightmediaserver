@@ -19,6 +19,23 @@ from .paths import rc_remote as _rc_remote
 from . import localfs as _localfs
 from . import sources as _sources
 
+# Campos do NFO sem coluna propria em movie_meta: vao juntos, em JSON, na coluna
+# `extras`. O valor e o que a ficha recebe quando o NFO nao traz o campo.
+_EXTRAS_VAZIOS = {
+    "originaltitle": None, "outline": None, "runtime": None, "mpaa": None,
+    "country": [], "premiered": None, "studios": [], "tags": [], "source": None,
+    "set_name": None, "set_overview": None, "tmdbid": None,
+}
+
+
+def _extras_json(nfo_data):
+    """Os campos de _EXTRAS_VAZIOS presentes em nfo_data, em JSON."""
+    extras = {k: nfo_data[k] for k in _EXTRAS_VAZIOS if nfo_data.get(k)}
+    if nfo_data.get("_tmdb_id"):        # nome do campo quando vem do scraper
+        extras.setdefault("tmdbid", str(nfo_data["_tmdb_id"]))
+    return json.dumps(extras, ensure_ascii=False)
+
+
 def _numero(valor, decimais):
     """Normaliza nota/votos de NFO para numero em texto, ou None (qualquer outra coisa)."""
     if valor is None:
@@ -126,6 +143,7 @@ def _parse_nfo(xml_text):
         "video_info": video_info,
         "audio_info": audio_info,
         "source": text("source"),
+        "tmdbid": text("tmdbid"),
     }
 
 
@@ -219,8 +237,8 @@ def _save_nfo_to_db(conn, folder_path, nfo_data):
     """Save parsed NFO metadata into movie_meta table."""
     conn.execute("""INSERT OR REPLACE INTO movie_meta
         (folder_path, title, year, plot, rating, votes, genres, tagline,
-         directors, writers, cast_list, video_info, audio_info, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
+         directors, writers, cast_list, video_info, audio_info, extras, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
         folder_path,
         nfo_data.get("title"),
         nfo_data.get("year"),
@@ -234,6 +252,7 @@ def _save_nfo_to_db(conn, folder_path, nfo_data):
         json.dumps(nfo_data.get("actors", []), ensure_ascii=False),
         json.dumps(nfo_data.get("video_info", {}), ensure_ascii=False),
         json.dumps(nfo_data.get("audio_info", {}), ensure_ascii=False),
+        _extras_json(nfo_data),
         time.time(),
     ))
 
@@ -248,6 +267,8 @@ def _fetch_nfo_from_db(folder_path):
     if not row:
         return None
     return {
+        **_EXTRAS_VAZIOS,
+        **(json.loads(row["extras"]) if row["extras"] else {}),
         "title": row["title"],
         "year": row["year"],
         "plot": row["plot"],
@@ -261,6 +282,49 @@ def _fetch_nfo_from_db(folder_path):
         "video_info": json.loads(row["video_info"]) if row["video_info"] else {},
         "audio_info": json.loads(row["audio_info"]) if row["audio_info"] else {},
     }
+
+
+def completar_extras():
+    """Le de novo o NFO dos titulos gravados antes da coluna `extras` existir.
+
+    So preenche `extras`: o resto da linha pode ter sido corrigido na tela de
+    metadados, e na nuvem (somente leitura) o banco e o unico lugar disso. Pelo
+    mesmo motivo, se o NFO fala de outro titulo/ano, nada dele e aproveitado.
+    NFO que nao deu para ler fica para a proxima varredura. A leitura, lenta na
+    nuvem, acontece fora de transacao. Devolve quantos foram completados.
+    """
+    conn = get_db()
+    feitos = falhas_nuvem = 0
+    try:
+        pendentes = {}
+        for r in conn.execute(
+                """SELECT m.folder_path, m.title, m.year, a.name
+                   FROM movie_meta m JOIN files a ON a.folder_path = m.folder_path
+                   WHERE m.extras IS NULL AND lower(a.name) LIKE '%.nfo'
+                   ORDER BY m.folder_path, a.name""").fetchall():
+            pendentes.setdefault(r["folder_path"], []).append(r)
+        for pasta, linhas in pendentes.items():
+            local = _sources.is_local(pasta)
+            if not local and falhas_nuvem >= 3:
+                continue        # nuvem fora do ar: nao espera o timeout de cada um
+            # mesma escolha do scanner: o .nfo com o nome da pasta, senao o primeiro
+            nomes = [r["name"] for r in linhas]
+            preferido = pasta.rsplit("/", 1)[-1] + ".nfo"
+            raw = _fetch_nfo_raw(pasta, preferido if preferido in nomes else nomes[0])
+            if not raw:
+                falhas_nuvem += 0 if local else 1
+                continue
+            falhas_nuvem = 0 if not local else falhas_nuvem
+            dados = _parse_nfo(raw) or {}
+            mesmo = all((dados.get(k) or "") == (linhas[0][k] or "") for k in ("title", "year"))
+            conn.execute(
+                "UPDATE movie_meta SET extras=? WHERE folder_path=? AND extras IS NULL",
+                (_extras_json(dados) if mesmo else "{}", pasta))
+            conn.commit()
+            feitos += mesmo
+    finally:
+        conn.close()
+    return feitos
 
 
 def _titulos_nfo_de_pastas(conn, pastas):

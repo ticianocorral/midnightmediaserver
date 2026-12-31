@@ -12,6 +12,7 @@ from ..db import (
 )
 from .. import sources as _sources
 from .. import branding as _branding
+from .. import catalogo_tv as _catalogo_tv
 from ..nfo import _titulos_nfo_de_pastas
 from ..queries import (
     cached_list_directory,
@@ -197,6 +198,7 @@ class CatalogoRotas:
                     "name": row["name"] or p_path.strip("/").split("/")[-1],
                     "position": row["position_seconds"],
                     "duration": row["duration_seconds"],
+                    "updated": row["updated_at"],
                     "poster": posters.get(p_path),
                     "title": titulos.get(p_path) or None,
                 })
@@ -235,6 +237,7 @@ class CatalogoRotas:
                     "episodio": titulo,
                     "position": row["position_seconds"],
                     "duration": row["duration_seconds"],
+                    "updated": row["updated_at"],
                     "subtitle": legenda["arquivo"] if legenda else None,
                 })
             else:
@@ -243,6 +246,7 @@ class CatalogoRotas:
                     "name": titulo,
                     "position": row["position_seconds"],
                     "duration": row["duration_seconds"],
+                    "updated": row["updated_at"],
                 })
         conn.close()
         self._send_json(result)
@@ -426,6 +430,10 @@ class CatalogoRotas:
         return
 
     # API: Shows A-Z (mesma listagem dos filmes, só o que vive na pasta shows)
+    def _get_api_tv_catalogo(self, path, params):
+        """GET /api/tv/catalogo — o acervo do perfil numa resposta, para o app da TV."""
+        self._send_json(_catalogo_tv.montar(so_infantil=self._so_infantil()))
+
     def _get_api_all_shows(self, path, params):
         """GET /api/all-shows"""
         results = cached_all_movies(so_infantil=self._so_infantil(),

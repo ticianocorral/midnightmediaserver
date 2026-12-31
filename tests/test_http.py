@@ -140,6 +140,13 @@ def test_tv_boot_e_carimbado_e_repassa_o_carimbo_aos_arquivos_da_tv(admin):
     assert "_tvUrl(" in boot and "document.currentScript" in boot
 
 
+def test_embedded_subs_responde_json_mesmo_sem_faixas(admin):
+    # regressao: a rota ficou no do_HEAD e o GET devolvia 404
+    r = admin.get("/api/embedded-subs?path=%2FLocal%2Fnao-existe%2Ffilme.mkv")
+    assert r.status == 200
+    assert json.loads(r.raw) == {"tracks": [], "path": None}
+
+
 @pytest.mark.parametrize("do_rclone, esperado", [(401, 502), (403, 502), (404, 502), (416, 416), (200, 200)])
 def test_erro_do_rclone_nao_vira_video_com_200(admin, do_rclone, esperado):
     class Rclone(BaseHTTPRequestHandler):

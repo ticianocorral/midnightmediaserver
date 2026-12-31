@@ -20,7 +20,7 @@ from .config import (
 from .db import (get_db, like_prefix as _like_prefix, log_notification, partir_caminho,
                 set_cache_time, sql_em_pasta_kids)
 from .paths import rc_remote as _rc_remote
-from .nfo import _fetch_nfo_raw, _parse_nfo, _save_nfo_to_db
+from .nfo import _fetch_nfo_raw, _parse_nfo, _save_nfo_to_db, completar_extras
 from .rclone import run_rclone_cmd
 from . import localfs as _localfs
 from . import sources as _sources
@@ -678,6 +678,10 @@ def scan_all(source_id=None):
         _realinhar_progresso(get_db())
     except Exception as e:
         print(f"[Midnight Media Server] Realinhamento de progresso falhou: {e}", flush=True)
+    try:
+        completar_extras()
+    except Exception as e:
+        print(f"[Midnight Media Server] Releitura dos NFOs falhou: {e}", flush=True)
     _set_progress(phase="done", percent=100)
     return True
 

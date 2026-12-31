@@ -28,6 +28,15 @@
     }).catch(() => {});
   }
 
+  // Filme aberto no player — tocando OU pausado, aqui ou no Chromecast —
+  // nao e ocioso: avisa o servidor a cada minuto para o Mac nao suspender.
+  // Fechou o player, os avisos param e a suspensao volta sozinha.
+  setInterval(function() {
+    const ov = document.getElementById('playerOverlay');
+    if (!ov || !ov.classList.contains('active') || !currentVideoPath) return;
+    fetch('/api/assistindo', {cache: 'no-store'}).catch(() => {});
+  }, 60000);
+
   function _clearProgress(folderPath) {
     fetch('/api/progress', {
       method: 'POST',

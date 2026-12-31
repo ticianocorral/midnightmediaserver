@@ -24,7 +24,7 @@
         android:theme="@style/Tema">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".nativo.NativoActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="landscape">

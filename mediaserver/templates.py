@@ -174,7 +174,8 @@ __FONTE__
         show('Tudo certo, entrando...', 'ok');
         // Preserva a query: o app de TV entra por /?tv=1 e sem isto o
         // login o devolveria em modo normal, sem navegacao por controle.
-        window.location.replace('/' + window.location.search);
+        // Quem chegou pela pagina de liberar a TV (QR da TV) volta para ela, com o codigo.
+        window.location.replace((window.location.pathname === '/tv' ? '/tv' : '/') + window.location.search);
         return;
       }
       show(data.error || 'Nao foi possivel entrar.', 'err');
@@ -286,7 +287,8 @@ _PROFILES_JS = """
   }
   function el(tag, cls, texto) { var e = document.createElement(tag); if (cls) e.className = cls; if (texto != null) e.textContent = texto; return e; }
   function avatarUrl(id) { return '/static/avatars/' + id + '.svg'; }
-  function entrar() { window.location.replace('/'); }
+  // Depois do login vindo do QR da TV o perfil e escolhido em /tv: volta para la, com o codigo.
+  function entrar() { window.location.replace(window.location.pathname === '/tv' ? '/tv' + window.location.search : '/'); }
 
   function aplicar(d) {
     estado.perfis = d.profiles || []; estado.me = d.me; estado.podeGerenciar = !!d.canManage;
@@ -563,3 +565,54 @@ def _profiles_page():
 </body></html>""".replace("__FONTE__", _FONT_FACE).replace("__CSS__", css).replace("__JS__", _PROFILES_JS) \
         .replace("__WORDMARK__", wordmark).replace("__NOME__", marca["nome"]) \
         .replace("__MAQUINA__", html.escape(nome_da_maquina()))
+
+
+def _tv_page(codigo="", nome=None, liberada=None, erro=False):
+    """Página que libera o app da TV (pareamento, ver parear.py). Sem JS: um formulário só."""
+    marca = _branding.get()
+    if liberada:
+        corpo = ('<h1>TV liberada</h1><p class="sub">A TV &ldquo;%s&rdquo; já pode escolher '
+                 'o perfil no controle. Pode fechar esta página.</p>' % html.escape(liberada))
+    else:
+        aviso = ""
+        if erro:
+            aviso = ('<p class="msg" role="alert">Esse código não vale mais. '
+                     'Peça um novo na TV e tente de novo.</p>')
+        elif nome:
+            aviso = '<p class="sub">Pedido da TV &ldquo;%s&rdquo;.</p>' % html.escape(nome)
+        corpo = ('<h1>Liberar uma TV</h1>'
+                 '<p class="sub">Digite o código que aparece na TV. Ela entra na conta da casa '
+                 'e cada pessoa escolhe o próprio perfil no controle.</p>%s'
+                 '<form method="post" action="/api/tv/aprovar">'
+                 '<label for="codigo">Código da TV</label>'
+                 '<input id="codigo" name="codigo" value="%s" maxlength="6" autocomplete="off" '
+                 'autocapitalize="characters" spellcheck="false" required>'
+                 '<button type="submit">Liberar esta TV</button></form>'
+                 % (aviso, html.escape(codigo or "")))
+    return ("""<!DOCTYPE html>
+<html lang="pt-BR"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Liberar uma TV · %s</title>
+<link rel="icon" href="/favicon.svg">
+<style>%s
+  :root { color-scheme: dark; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { min-height:100vh; background:#0e0e10; color:#f2ecdc; font-family:"Jost", Futura, "Segoe UI", Roboto, sans-serif;
+    font-size:18px; display:flex; flex-direction:column; align-items:center; padding:28px 20px 40px; }
+  .wordmark { height:40px; width:auto; display:block; }
+  main { width:100%%; max-width:460px; margin-top:12vh; }
+  h1 { font-size:34px; font-weight:600; color:#efe6d0; }
+  .sub { margin-top:10px; color:#bdb6a8; line-height:1.45; }
+  .msg { margin-top:14px; color:#ff8a80; }
+  form { margin-top:26px; display:flex; flex-direction:column; gap:10px; }
+  label { color:#bdb6a8; font-size:16px; }
+  input { font:inherit; font-size:30px; letter-spacing:6px; text-transform:uppercase; padding:10px 14px;
+    background:#212125; color:#f2ecdc; border:1px solid #3b3b40; border-radius:4px; }
+  button { margin-top:8px; font:inherit; font-weight:600; padding:12px 18px; border:0; border-radius:4px;
+    background:%s; color:#fff; cursor:pointer; }
+  :focus-visible { outline:2px solid #efe6d0; outline-offset:3px; }
+</style></head><body>%s<main>%s</main></body></html>"""
+            % (html.escape(marca["nome"]), _FONT_FACE, marca["cor"],
+               _WORDMARK.replace("__MARCA__", html.escape(marca["nome"])), corpo))

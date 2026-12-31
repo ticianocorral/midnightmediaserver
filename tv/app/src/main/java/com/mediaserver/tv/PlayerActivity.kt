@@ -41,16 +41,16 @@ import java.net.URL
 /**
  * O filme em si, no ExoPlayer.
  *
- * A URL ja chega assinada pela pagina (mesmo token do Chromecast), entao aqui
- * nao ha cookie nem sessao: e so tocar. Ao sair devolvemos posicao e duracao,
- * que a MainActivity entrega de volta para a pagina gravar o progresso.
+ * A URL ja chega assinada (mesmo token do Chromecast). O progresso e gravado
+ * daqui mesmo, com o cookie que vem no intent; ao sair devolvemos posicao e
+ * duracao para a NativoActivity.
  *
  * Por cima do video ficam a capa e o nome do que esta tocando e o botao
  * Legenda (tamanho, cor e liga/desliga), que aparecem junto com os controles.
  *
  * Em serie, a pagina manda tambem os proximos episodios ja assinados: nos
- * ultimos segundos aparece o cartao "Proximo episodio" e, ao acabar, o
- * seguinte comeca sozinho (ou na hora, em "Assistir agora"). O resultado leva
+ * ultimos segundos aparece o aviso "Proximo em" no canto e, ao acabar, o
+ * seguinte comeca sozinho (ou na hora, com OK; Voltar dispensa). O resultado leva
  * o progresso de cada episodio que passou por aqui.
  */
 @OptIn(UnstableApi::class)
@@ -76,12 +76,97 @@ class PlayerActivity : AppCompatActivity() {
     private val saidas = JSONArray()           // episodios que ja passaram: {path,pos,dur}
     private var proximoCancelado = false
     private var cartaoVisivel = false
+    private var teclaDoAviso = 0            // apertada com o aviso na tela: engole ate soltar
+    private var mostrarAoTocar = false      // controles do episodio novo: so ao tocar
     private val handler = Handler(Looper.getMainLooper())
     private val vigia = object : Runnable {
         override fun run() {
             atualizarCartaoProximo()
             handler.postDelayed(this, 500)
         }
+    }
+
+    // Filme aberto aqui — tocando OU pausado — nao e ocioso: avisa o servidor
+    // a cada minuto para o Mac nao suspender. Vai no mesmo token assinado do
+    // filme (o app nao tem cookie). Saiu do player, os avisos param.
+    private val avisoAssistindo = object : Runnable {
+        override fun run() {
+            fila.getOrNull(indice)?.url?.let { url ->
+                val aviso = Uri.parse(url).buildUpon().path("/api/assistindo").build().toString()
+                lifecycleScope.launch(Dispatchers.IO) {
+                    try {
+                        (URL(aviso).openConnection() as java.net.HttpURLConnection).run {
+                            connectTimeout = 8000
+                            readTimeout = 8000
+                            inputStream.use { it.readBytes() }
+                            disconnect()
+                        }
+                    } catch (e: Exception) {
+                        Log.w("Midnight Media Server", "aviso de player aberto falhou: $e")
+                    }
+                }
+            }
+            handler.postDelayed(this, 60_000)
+        }
+    }
+
+    // Progresso gravado pelo PROPRIO player, direto no servidor. Antes ele so
+    // voltava para a pagina no Voltar (finish -> tvPlaybackEnded): Home, TV
+    // desligada, troca de entrada ou o sistema fechando a Activity passavam
+    // pelo onStop, que solta o player — e o episodio nunca ficava assistido
+    // nem entrava no Continuar Assistindo.
+    private val salvaProgresso = object : Runnable {
+        override fun run() {
+            salvarAtual()
+            handler.postDelayed(this, 30_000)
+        }
+    }
+
+    /** Grava a posicao do que esta tocando agora (se houver player). */
+    private fun salvarAtual() {
+        val p = player ?: return
+        val ep = fila.getOrNull(indice) ?: return
+        enviarProgresso(ep.path, p.currentPosition / 1000L, maxOf(p.duration, 0L) / 1000L)
+    }
+
+    /**
+     * POST /api/progress com o cookie da sessao do app — e o perfil dela
+     * (cada perfil tem o seu progresso). Mesmas regras do _saveProgress da
+     * pagina: ignora os primeiros 5 s; passou de 95% = assistido (posicao 0).
+     * Thread propria: no onStop a Activity pode morrer logo em seguida.
+     */
+    private fun enviarProgresso(path: String, pos: Long, dur: Long) {
+        if (path.isEmpty() || dur <= 0 || pos < 5) return
+        val fim = pos * 100 > dur * 95
+        val corpo = JSONObject()
+            .put("path", path)
+            .put("position", if (fim) 0 else pos)
+            .put("duration", if (fim) 0 else dur)
+            .toString()
+        val base = fila.firstOrNull()?.url?.let { Uri.parse(it) } ?: return
+        val origem = "${base.scheme}://${base.encodedAuthority}"
+        val cookie = intent.getStringExtra(EXTRA_COOKIE)?.takeIf { it.isNotEmpty() } ?: return
+        Thread {
+            try {
+                (URL("$origem/api/progress").openConnection() as java.net.HttpURLConnection).run {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("Content-Type", "application/json")
+                    // O servidor so aceita escrita com Origin do proprio servidor.
+                    setRequestProperty("Origin", origem)
+                    setRequestProperty("Cookie", cookie)
+                    outputStream.use { it.write(corpo.toByteArray(Charsets.UTF_8)) }
+                    if (responseCode != 200) {
+                        Log.w("Midnight Media Server", "progresso recusado: HTTP $responseCode")
+                    }
+                    disconnect()
+                }
+            } catch (e: Exception) {
+                Log.w("Midnight Media Server", "falha ao gravar progresso: $e")
+            }
+        }.start()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -138,9 +223,23 @@ class PlayerActivity : AppCompatActivity() {
                     mostrarLegenda(cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() })
                 }
 
+                override fun onIsPlayingChanged(tocando: Boolean) {
+                    if (tocando && mostrarAoTocar) {
+                        mostrarAoTocar = false
+                        playerView.showController()
+                    }
+                }
+
                 override fun onPlaybackStateChanged(estado: Int) {
-                    // Fim do episodio: emenda o seguinte, se houver e nao foi cancelado.
-                    if (estado == Player.STATE_ENDED && temProximo() && !proximoCancelado) avancar()
+                    if (estado != Player.STATE_ENDED) return
+                    // Fim do episodio: emenda o seguinte, se houver e nao foi
+                    // cancelado (avancar grava o que acabou); senao grava aqui.
+                    if (temProximo() && !proximoCancelado) avancar()
+                    else {
+                        salvarAtual()
+                        // App nativo: acabou de vez, volta para mostrar o "fim".
+                        if (intent.getBooleanExtra(EXTRA_SAIR_NO_FIM, false)) finish()
+                    }
                 }
 
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -159,6 +258,8 @@ class PlayerActivity : AppCompatActivity() {
         }
         montarCartaoProximo()
         handler.post(vigia)
+        handler.post(avisoAssistindo)
+        handler.postDelayed(salvaProgresso, 30_000)
     }
 
     private fun montarItem(url: String, legenda: String): MediaItem =
@@ -208,10 +309,10 @@ class PlayerActivity : AppCompatActivity() {
     private fun temProximo() = indice < fila.size - 1
 
     private fun montarCartaoProximo() {
-        findViewById<Button>(R.id.prox_agora).setOnClickListener { avancar() }
-        findViewById<Button>(R.id.prox_cancelar).setOnClickListener {
-            proximoCancelado = true
-            esconderCartao()
+        // Toque/mouse; no controle remoto quem responde e o dispatchKeyEvent.
+        findViewById<View>(R.id.card_proximo).apply {
+            setOnClickListener { avancar() }
+            isFocusable = false
         }
     }
 
@@ -220,26 +321,32 @@ class PlayerActivity : AppCompatActivity() {
         findViewById<View>(R.id.card_proximo).visibility = View.GONE
     }
 
-    /** Nos ultimos segundos de um episodio com sucessor: mostra o cartao e a contagem. */
+    /**
+     * Nos ultimos segundos de um episodio com sucessor: mostra o aviso no canto
+     * com a contagem. Com os controles na tela (ou pausado) ele some, para nao
+     * cobrir a barra de tempo.
+     */
     private fun atualizarCartaoProximo() {
         val p = player ?: return
         val card = findViewById<View>(R.id.card_proximo)
         val duracao = p.duration
-        if (!temProximo() || proximoCancelado || duracao == C.TIME_UNSET || duracao <= 0) {
+        if (!temProximo() || proximoCancelado || duracao == C.TIME_UNSET || duracao <= 0 ||
+            !p.playWhenReady || playerView.isControllerFullyVisible
+        ) {
             if (cartaoVisivel) esconderCartao()
             return
         }
         val resta = (duracao - p.currentPosition) / 1000L
-        if (resta !in 0..AVISO_PROXIMO_SEG) {
+        if (resta !in 0 until AVISO_PROXIMO_SEG) {
             if (cartaoVisivel) esconderCartao()
             return
         }
-        findViewById<TextView>(R.id.prox_titulo).text = fila[indice + 1].titulo
-        findViewById<TextView>(R.id.prox_conta).text = "Começa em ${resta + 1} s"
+        findViewById<TextView>(R.id.prox_conta).text = "${resta + 1}"
         if (!cartaoVisivel) {
             cartaoVisivel = true
+            card.contentDescription =
+                "Próximo episódio: ${fila[indice + 1].titulo}. OK assiste agora, Voltar dispensa."
             card.visibility = View.VISIBLE
-            findViewById<Button>(R.id.prox_agora).requestFocus()
         }
     }
 
@@ -248,6 +355,7 @@ class PlayerActivity : AppCompatActivity() {
         val p = player ?: return
         if (!temProximo()) return
         val atual = fila[indice]
+        enviarProgresso(atual.path, p.currentPosition / 1000L, maxOf(p.duration, 0L) / 1000L)
         saidas.put(
             JSONObject()
                 .put("path", atual.path)
@@ -262,7 +370,12 @@ class PlayerActivity : AppCompatActivity() {
         p.prepare()
         p.playWhenReady = true
         mostrarTopo(prox)
-        playerView.showController()
+        // Nao mostra os controles agora: com o episodio ainda carregando o
+        // ExoPlayer os deixa na tela sem prazo, e eles so sumiam pausando e
+        // dando play de novo. Mostra quando comecar a tocar (onIsPlayingChanged),
+        // ai somem sozinhos depois do tempo normal.
+        playerView.hideController()
+        mostrarAoTocar = true
     }
 
     private fun mostrarTopo(ep: Episodio) {
@@ -403,8 +516,37 @@ class PlayerActivity : AppCompatActivity() {
             .build()
     }
 
+    /**
+     * Aviso de proximo episodio na tela: OK passa para ele, Voltar dispensa o
+     * aviso (e nao sai do player). As outras teclas seguem o caminho normal.
+     * Engole tambem as repeticoes e o soltar da mesma tecla, que chegam com o
+     * aviso ja escondido e pausariam o episodio novo ou fechariam o player.
+     */
+    private fun teclaNoAviso(event: KeyEvent): Boolean {
+        if (teclaDoAviso != 0 && event.keyCode == teclaDoAviso) {
+            val novoToque = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+            if (novoToque || event.action == KeyEvent.ACTION_UP) teclaDoAviso = 0
+            if (!novoToque) return true
+        }
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0 ||
+            !cartaoVisivel || playerView.isControllerFullyVisible
+        ) return false
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> avancar()
+            KeyEvent.KEYCODE_BACK -> {
+                proximoCancelado = true
+                esconderCartao()
+            }
+            else -> return false
+        }
+        teclaDoAviso = event.keyCode
+        return true
+    }
+
     /** MENU ou o botao CC do controle abrem o menu da legenda direto. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (teclaNoAviso(event)) return true
         if (event.action == KeyEvent.ACTION_DOWN &&
             (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_CAPTIONS)
         ) {
@@ -443,6 +585,10 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         handler.removeCallbacks(vigia)
+        handler.removeCallbacks(avisoAssistindo)
+        handler.removeCallbacks(salvaProgresso)
+        // Ultima chance de saber a posicao: logo abaixo o player e solto.
+        salvarAtual()
         player?.release()
         player = null
     }
@@ -461,8 +607,10 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_FILA = "fila"
         const val EXTRA_SAIDAS = "saidas"
         const val EXTRA_ATUAL = "atual"
+        const val EXTRA_COOKIE = "cookie"
+        const val EXTRA_SAIR_NO_FIM = "sair_no_fim"
 
-        // Quantos segundos antes do fim aparece o cartao "Proximo episodio".
+        // Quantos segundos antes do fim aparece o aviso "Proximo em".
         private const val AVISO_PROXIMO_SEG = 20L
 
         private class OpcaoTamanho(val nome: String, val fracao: Float)

@@ -11,6 +11,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -32,7 +34,12 @@ object Servidor {
     private const val PREFS = "media-server"
     private const val CHAVE = "servidor"
     private const val CHAVE_NOME = "servidor_nome"
-    private const val TIMEOUT_MS = 400
+    // Na varredura, cada endereco tem 1,5 s: com 400 ms um Wi-Fi lento de TV nao
+    // respondia a tempo e o servidor "sumia". Endereco conhecido ou digitado: 5 s.
+    private const val TIMEOUT_VARREDURA_MS = 1_500
+    private const val TIMEOUT_DIRETO_MS = 5_000
+    // No maximo 8 conexoes de uma vez: 254 juntas derrubavam o Wi-Fi da TV.
+    private const val SONDAS_SIMULTANEAS = 8
 
     fun salvo(ctx: Context): String? =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CHAVE, null)
@@ -71,12 +78,12 @@ object Servidor {
      * que ainda nao informa), ou null se ali nao ha um Midnight Media Server.
      * Com dois servidores na rede e o nome que os distingue.
      */
-    suspend fun identificar(base: String): String? = withContext(Dispatchers.IO) {
+    suspend fun identificar(base: String, ms: Int = TIMEOUT_DIRETO_MS): String? = withContext(Dispatchers.IO) {
         var conexao: HttpURLConnection? = null
         try {
             conexao = (URL("$base/api/auth/status").openConnection() as HttpURLConnection).apply {
-                connectTimeout = TIMEOUT_MS
-                readTimeout = TIMEOUT_MS
+                connectTimeout = ms
+                readTimeout = ms
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/json")
             }
@@ -118,11 +125,12 @@ object Servidor {
     /** Cada Midnight Media Server achado na rede, com o nome do computador. */
     suspend fun procurarDetalhado(): List<Achado> = coroutineScope {
         val achados = mutableListOf<Achado>()
+        val vagas = Semaphore(SONDAS_SIMULTANEAS)
         for (faixa in faixasLocais()) {
             val sondas = (1..254).map { n ->
                 async(Dispatchers.IO) {
                     val base = "http://$faixa.$n:$PORTA"
-                    identificar(base)?.let { Achado(base, it) }
+                    vagas.withPermit { identificar(base, TIMEOUT_VARREDURA_MS) }?.let { Achado(base, it) }
                 }
             }
             achados += sondas.awaitAll().filterNotNull()

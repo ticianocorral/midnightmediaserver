@@ -67,6 +67,9 @@ def main():
     # Start rclone serve http (persistent connection = much faster streams)
     start_rclone_serve()
 
+    # Primeira execucao: cria o pacote de pastas em Filmes/Videos e cadastra.
+    _sources.bootstrap_biblioteca_padrao()
+
     # Um backup restaurado de outra maquina traz as pastas locais dela junto.
     # Sem esta poda elas ficariam no catalogo apontando pra lugar nenhum.
     try:

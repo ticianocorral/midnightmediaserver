@@ -148,6 +148,8 @@ def plist_mac(label, argumentos, diretorio=None, log_path=None, env_path=None):
             '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
             '<plist version="1.0">\n<dict>\n'
             '    <key>Label</key>\n    <string>%s</string>\n'
+            '    <key>AssociatedBundleIdentifiers</key>\n    <array>\n'
+            '        <string>com.mediaserver.app</string>\n    </array>\n'
             '    <key>ProgramArguments</key>\n    <array>\n%s    </array>\n'
             '    <key>RunAtLoad</key>\n    <true/>\n    <key>KeepAlive</key>\n    <true/>\n'
             '%s</dict>\n</plist>\n' % (label, args, extra))
@@ -169,11 +171,11 @@ def passo_servico(log, rclone, iniciar_com_o_sistema=True):
     if SISTEMA == "mac":
         la = HOME / "Library" / "LaunchAgents"
         la.mkdir(parents=True, exist_ok=True)
-        wrapper = RAIZ / "media-server"
-        if shutil.which("clang") and (RAIZ / "media-server.c").exists():
-            if not wrapper.exists() or (RAIZ / "media-server.c").stat().st_mtime > wrapper.stat().st_mtime:
-                r = executar(["clang", "-O2", "-o", str(wrapper), str(RAIZ / "media-server.c")])
-                log("Wrapper nativo compilado" if r.returncode == 0 else "Sem wrapper nativo (usando python3 direto)")
+        # App nativo (nome e icone em Itens de Login e nas permissoes do macOS)
+        wrapper = RAIZ / "Midnight Media Server.app" / "Contents" / "MacOS" / "Midnight Media Server"
+        if shutil.which("clang") and (RAIZ / "build-macos.sh").exists():
+            r = executar(["bash", str(RAIZ / "build-macos.sh")], env=dict(os.environ, PYTHON=py))
+            log("App nativo montado" if r.returncode == 0 else "Sem app nativo (usando python3 direto)")
         argumentos = [str(wrapper)] if wrapper.exists() and os.access(wrapper, os.X_OK) else [py, "server.py"]
         plist = la / "com.mediaserver.plist"
         plist.write_text(plist_mac("com.mediaserver", argumentos, str(RAIZ), str(LOG), env_path))

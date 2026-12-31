@@ -145,6 +145,9 @@ WRITE_ROUTES = frozenset({
 PUBLIC_PATHS = frozenset({
     "/login", "/favicon.ico", "/favicon.svg",
     "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout",
+    # Pareamento do app da TV: pedir o código e perguntar se já foi liberado
+    # (liberar, /api/tv/aprovar, exige administrador: ver ADMIN_PATHS e parear.py).
+    "/api/tv/parear", "/api/tv/parear/estado",
     "/manifest.webmanifest", "/branding.css",
     "/icone-192.png", "/icone-512.png",
     "/icone-maskable-512.png", "/icone-apple-touch.png",
@@ -166,12 +169,16 @@ ACCOUNT_PATHS = frozenset({
 # Rotas que o Chromecast busca sozinho: liberadas por token assinado.
 # /api/prepared e servido com o token do path ORIGINAL — o receptor nao
 # conhece o arquivo convertido; o mapeamento mora no prepare.py.
-TOKEN_PATHS = frozenset({"/api/stream", "/api/subtitle", "/api/prepared"})
+# /api/assistindo: o app da TV (sem cookie) avisa "player aberto" com o mesmo
+# token do filme.
+TOKEN_PATHS = frozenset({"/api/stream", "/api/subtitle", "/api/prepared",
+                         "/api/assistindo"})
 
 # Rotas restritas a administradores.
 # Apontar o servidor para uma pasta do computador expoe aquele diretorio na LAN
 # para qualquer conta logada: cadastrar e remover fonte e decisao de admin.
 ADMIN_PATHS = frozenset({
+    "/tv", "/api/tv/aprovar",
     "/api/sources/add", "/api/sources/remove", "/api/sources/detect",
     "/api/sources/browse",
     "/api/branding", "/api/branding/set",
