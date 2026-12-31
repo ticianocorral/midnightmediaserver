@@ -1,6 +1,7 @@
 """keepawake: a suspensao so volta depois da carencia sem video tocando."""
 
 import itertools
+import sys
 import time
 
 import pytest
@@ -90,3 +91,19 @@ def test_assistindo_sem_sessao_nem_token_e_recusado(servidor, monkeypatch):
     r, chamadas = _rota(Cliente(*servidor), monkeypatch,
                         "/api/assistindo?path=%2Fx.mkv&t=1.falso")
     assert r.status == 401 and chamadas == []
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="so no macOS")
+def test_assertion_de_verdade_aparece_ligada_no_macos():
+    # Nivel 0 cria a assertion desligada: o pmset nem a lista e o Mac dorme.
+    import os
+    import subprocess
+    aid = k._create_assertion()
+    try:
+        assert aid
+        out = subprocess.run(["pmset", "-g", "assertions"],
+                             capture_output=True, text=True).stdout
+        assert any("pid %d(" % os.getpid() in l and "PreventUserIdleSystemSleep" in l
+                   for l in out.splitlines()), out
+    finally:
+        k._release_assertion(aid)

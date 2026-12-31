@@ -31,6 +31,9 @@ CARENCIA_S = 3 * 60
 _CF_UTF8 = 0x08000100
 # kIOPMAssertionTypePreventUserIdleSystemSleep
 _ASSERT_TYPE = b"PreventUserIdleSystemSleep"
+# kIOPMAssertionLevelOn. O nivel 0 (Off) cria a assertion DESLIGADA: o macOS
+# aceita, registra no log e nao impede nada — o Mac dormia com filme tocando.
+_ASSERT_ON = 255
 
 _lock = threading.Lock()
 _refcount = 0
@@ -82,9 +85,8 @@ def _create_assertion():
         if not cf_type or not cf_reason:
             return 0
         cid = ctypes.c_uint32(0)
-        # nivel 0 = assertion simples, sem "o usuario esta ativo"
         status = iokit.IOPMAssertionCreateWithName(
-            cf_type, 0, cf_reason, ctypes.byref(cid)
+            cf_type, _ASSERT_ON, cf_reason, ctypes.byref(cid)
         )
         if status != 0:
             return 0
