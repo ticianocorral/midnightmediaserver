@@ -21,6 +21,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest  # noqa: E402
 
+from mediaserver import config  # noqa: E402
+
+# Porta sem ninguem: na 18082 pode estar o rclone do app de verdade, aberto
+# nesta maquina, e os testes acabariam falando com ele.
+config.RCLONE_SERVE_PORT = 1
+
 from mediaserver import db  # noqa: E402
 
 db.init_db()
