@@ -237,7 +237,12 @@ class PlayerActivity : AppCompatActivity() {
                     if (estado != Player.STATE_ENDED) return
                     // Fim do episodio: emenda o seguinte, se houver e nao foi
                     // cancelado (avancar grava o que acabou); senao grava aqui.
-                    if (temProximo() && !proximoCancelado) avancar() else salvarAtual()
+                    if (temProximo() && !proximoCancelado) avancar()
+                    else {
+                        salvarAtual()
+                        // App nativo: acabou de vez, volta para mostrar o "fim".
+                        if (intent.getBooleanExtra(EXTRA_SAIR_NO_FIM, false)) finish()
+                    }
                 }
 
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -606,6 +611,7 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_SAIDAS = "saidas"
         const val EXTRA_ATUAL = "atual"
         const val EXTRA_COOKIE = "cookie"
+        const val EXTRA_SAIR_NO_FIM = "sair_no_fim"
 
         // Quantos segundos antes do fim aparece o aviso "Proximo em".
         private const val AVISO_PROXIMO_SEG = 20L

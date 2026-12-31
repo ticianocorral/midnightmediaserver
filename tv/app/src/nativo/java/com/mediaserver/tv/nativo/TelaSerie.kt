@@ -3,44 +3,59 @@ package com.mediaserver.tv.nativo
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Serie: capa e sinopse a esquerda; temporadas numa fileira e os episodios
- * embaixo. Abre na temporada do episodio pedido (ou do proximo nao visto).
+ * Serie, como no prototipo (prancha VEpisodios): capa pequena e dados no topo,
+ * "Continuar T1 E3" e "Marcar temporada como vista", temporadas numa coluna a
+ * esquerda e os episodios numa lista limpa. A linha com foco fica creme.
  */
-class TelaSerie(app: NativoActivity, private val pasta: String, private val episodioInicial: String? = null) : Tela(app) {
+class TelaSerie(app: NativoActivity, private val pasta: String, private val episodioInicial: String? = null,
+                private var tocarJa: Boolean = false) : Tela(app) {
     private var dados = JSONObject()
     private var temporada = 0
-    private val abas = ui.linha(10)
-    private val lista = ui.coluna(10)
-    private val rolagem = ScrollView(app).apply { isVerticalScrollBarEnabled = false; isFillViewport = false }
-    private val esquerda = ui.coluna(0)
     private var primeira = true
+    private val corpo = FrameLayout(app)
+    private var primeiroEp: View? = null
 
-    override val view: View = FrameLayout(app).apply {
-        val linha = ui.linha(48, Gravity.TOP).apply { setPadding(ui.px(64), ui.px(48), ui.px(64), 0) }
-        linha.addView(esquerda, ui.lp(ui.px(300), Ui.MATCH))
-        val direita = ui.coluna(18)
-        direita.addView(HorizontalScrollView(app).apply { isHorizontalScrollBarEnabled = false; addView(abas) })
-        rolagem.addView(lista.apply { setPadding(ui.px(4), ui.px(4), ui.px(4), ui.px(40)) })
-        direita.addView(rolagem, ui.lp(Ui.MATCH, 0).apply { weight = 1f })
-        linha.addView(direita, ui.lp(0, Ui.MATCH).apply { weight = 1f })
-        addView(linha, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
-    }
+    override val view: View = corpo
 
     override fun aoMostrar() = carregar()
     override fun recarregar() = carregar()
 
     private fun temporadas(): JSONArray = dados.optJSONArray("temporadas") ?: JSONArray()
     private fun eps(t: Int): JSONArray = temporadas().optJSONObject(t)?.optJSONArray("episodios") ?: JSONArray()
+    private fun ep(t: Int, i: Int): JSONObject = eps(t).getJSONObject(i)
+    private fun texto(o: JSONObject, k: String) = o.optString(k).takeIf { it.isNotEmpty() && it != "null" }
+
+    /** Numero da temporada ("Temporada 3" -> 3), ou a posicao dela. */
+    private fun numT(t: Int) = Regex("\\d+").find(temporadas().getJSONObject(t).optString("nome"))?.value?.toIntOrNull() ?: (t + 1)
+
+    /** Numero do episodio pelo titulo do servidor ("E05 · Nome") ou pelo arquivo (S01E05), senao a posicao. */
+    private fun numE(t: Int, i: Int): Int {
+        val e = ep(t, i)
+        return Regex("^E(\\d+)").find(e.optString("title"))?.groupValues?.get(1)?.toIntOrNull()
+            ?: Regex("[Ee](\\d{1,3})").find(e.optString("name"))?.groupValues?.get(1)?.toIntOrNull()
+            ?: (i + 1)
+    }
+
+    private fun tituloEp(e: JSONObject) =
+        (texto(e, "title") ?: e.optString("name")).replace(Regex("^E\\d+ · "), "")
+
+    private fun emAndamento(e: JSONObject) = !e.optBoolean("watched") && e.optDouble("position", 0.0) > 5
+
+    /** O episodio que o botao principal toca: o em andamento, senao o primeiro nao visto. */
+    private fun alvo(): Pair<Int, Int>? {
+        for (t in 0 until temporadas().length()) for (i in 0 until eps(t).length()) if (emAndamento(ep(t, i))) return t to i
+        for (t in 0 until temporadas().length()) for (i in 0 until eps(t).length()) if (!ep(t, i).optBoolean("watched")) return t to i
+        return if (temporadas().length() > 0 && eps(0).length() > 0) 0 to 0 else null
+    }
 
     private fun carregar() {
         app.lifecycleScope.launch {
@@ -48,118 +63,186 @@ class TelaSerie(app: NativoActivity, private val pasta: String, private val epis
             if (app.sessaoCaiu(r)) return@launch
             dados = r.json()
             val focoAntes = app.currentFocus?.tag as? String
-            montarEsquerda()
-            val alvo = if (primeira) episodioInicial ?: proximoNaoVisto() else focoAntes
             if (primeira) {
-                temporada = (0 until temporadas().length()).firstOrNull { t ->
-                    (0 until eps(t).length()).any { eps(t).getJSONObject(it).optString("path") == alvo } } ?: 0
+                val inicial = episodioInicial?.let { p ->
+                    (0 until temporadas().length()).firstNotNullOfOrNull { t ->
+                        (0 until eps(t).length()).firstOrNull { ep(t, it).optString("path") == p }?.let { t to it } }
+                } ?: alvo()
+                temporada = inicial?.first ?: 0
             }
-            montarAbas()
-            montarEpisodios()
-            val v = alvo?.let { lista.findViewWithTag<View>(it) } ?: lista.getChildAt(0)?.let { primeiroFoco(it) }
-            v?.requestFocus()
+            montar()
+            val foco = if (primeira) {
+                val a = episodioInicial ?: alvo()?.takeIf { it.first == temporada }?.let { ep(it.first, it.second).optString("path") }
+                a?.let { corpo.findViewWithTag<View>(it) } ?: primeiroEp
+            } else focoAntes?.let { corpo.findViewWithTag<View>(it) }
+            (foco ?: corpo.findViewWithTag<View>("s-play"))?.requestFocus()
             primeira = false
+            if (tocarJa) {
+                tocarJa = false
+                val p = episodioInicial
+                (0 until temporadas().length()).firstNotNullOfOrNull { t ->
+                    (0 until eps(t).length()).firstOrNull { ep(t, it).optString("path") == p }?.let { t to it } }
+                    ?.let { (t, i) -> tocarDaqui(t, i) }
+            }
         }
     }
 
-    private fun primeiroFoco(v: View): View? =
-        if (v.isFocusable) v else (v as? LinearLayout)?.let { (0 until it.childCount).firstNotNullOfOrNull { i -> primeiroFoco(it.getChildAt(i)) } }
+    private fun montar() {
+        corpo.removeAllViews()
+        val col = ui.coluna(0).apply { setPadding(ui.px(72), ui.px(48), ui.px(56), 0) }
 
-    private fun proximoNaoVisto(): String? {
-        for (t in 0 until temporadas().length()) for (i in 0 until eps(t).length()) {
-            val e = eps(t).getJSONObject(i)
-            if (!e.optBoolean("watched")) return e.optString("path")
-        }
-        return null
-    }
-
-    private fun nome() = dados.optString("title").takeIf { it.isNotEmpty() && it != "null" } ?: dados.optString("name")
-
-    private fun montarEsquerda() {
-        esquerda.removeAllViews()
-        val capa = ui.capa(300, 450)
-        Rede.carregar(capa, Rede.capa(pasta, dados.optString("poster").takeIf { it != "null" }))
-        esquerda.addView(capa, ui.lp(ui.px(300), ui.px(450)))
-        esquerda.addView(ui.texto(nome(), 30, 600, Cor.CREME, 2, 36), ui.lp().apply { topMargin = ui.px(18) })
-        var total = 0; var vistos = 0
-        for (t in 0 until temporadas().length()) for (i in 0 until eps(t).length()) {
-            total++; if (eps(t).getJSONObject(i).optBoolean("watched")) vistos++
-        }
+        // Topo: capa 150 x 226 e os dados ao lado.
+        val topo = ui.linha(32, Gravity.TOP)
+        val capa = ui.capa(150, 226)
+        Rede.carregar(capa, Rede.capa(pasta, texto(dados, "poster")))
+        topo.addView(capa, ui.lp(ui.px(150), ui.px(226)))
+        val txt = ui.coluna(0)
+        val nome = texto(dados, "title") ?: dados.optString("name")
+        txt.addView(ui.texto(nome, 44, 600, Cor.CREME, 2, 48), ui.lp())
         val n = temporadas().length()
-        val meta = listOfNotNull(dados.optString("year").takeIf { it.isNotEmpty() && it != "null" },
-            if (n == 1) "1 temporada" else "$n temporadas", "$vistos de $total vistos").joinToString("  ·  ")
-        esquerda.addView(ui.texto(meta, 17, 500, Cor.TEXTO2, 2), ui.lp().apply { topMargin = ui.px(8) })
-        val sinopse = dados.optString("overview").takeIf { it.isNotEmpty() && it != "null" }
-        if (sinopse != null) esquerda.addView(ui.texto(sinopse, 16, 400, Cor.TEXTO2, 4, 23), ui.lp().apply { topMargin = ui.px(12) })
-    }
-
-    private fun montarAbas() {
-        abas.removeAllViews()
-        for (t in 0 until temporadas().length()) {
-            val sel = t == temporada
-            val nomeT = temporadas().getJSONObject(t).optString("nome")
-            val vista = (0 until eps(t).length()).all { eps(t).getJSONObject(it).optBoolean("watched") }
-            val b = ui.focavel(4) { temporada = t; montarAbas(); montarEpisodios(); abas.getChildAt(t).requestFocus() }.apply {
-                background = if (sel) ui.caixa(Cor.PAINEL) else ui.caixa(0, 4, Cor.BORDA, 1)
-                tag = "temporada:$t"
-                addView(ui.texto(nomeT + if (vista) "  ✓" else "", 18, if (sel) 600 else 500, if (sel) Cor.CREME else Cor.TEXTO2).apply {
-                    setPadding(ui.px(16), ui.px(9), ui.px(16), ui.px(9))
-                })
-            }
-            abas.addView(b)
+        val sub = listOfNotNull(texto(dados, "year"),
+            if (n > 1) "$n temporadas" else "temporada ${if (n == 1) numT(0) else 1} com ${eps(0).length()} episódios").joinToString(", ")
+        txt.addView(ui.texto(sub, 20, 400, Cor.TEXTO2, 1, 26), ui.lp().apply { topMargin = ui.px(8) })
+        texto(dados, "overview")?.let {
+            txt.addView(ui.texto(it, 20, 400, Cor.TEXTO, 3, 29).apply { maxWidth = ui.px(900) }, ui.lp().apply { topMargin = ui.px(14) })
         }
-    }
+        topo.addView(txt, ui.lp(0, Ui.WRAP).apply { weight = 1f })
+        col.addView(topo, ui.lp(Ui.MATCH, ui.px(226)))
 
-    private fun montarEpisodios() {
-        lista.removeAllViews()
+        // Acoes: tocar e marcar a temporada, com a contagem ao lado.
         val l = eps(temporada)
-        for (i in 0 until l.length()) {
-            val e = l.getJSONObject(i)
-            val visto = e.optBoolean("watched")
-            val pos = e.optDouble("position", 0.0)
-            val dur = e.optDouble("duration", 0.0)
-            val linha = ui.focavel(4) { tocarDaqui(i) }.apply {
-                tag = e.optString("path")
-                background = ui.caixa(Cor.FUNDO2, 4)
-            }
-            val conteudo = ui.linha(20, Gravity.CENTER_VERTICAL).apply { setPadding(ui.px(12), ui.px(12), ui.px(16), ui.px(12)) }
-            val quadro = FrameLayout(app)
-            val still = ImageView(app).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Cor.SUPERFICIE); ui.arredondar(this, 3) }
-            // A foto do episodio e um link do TMDB: o app, como o site, nao busca nada fora da rede da casa.
-            val arte = listOf("fanart", "poster").map { dados.optString(it) }.firstOrNull { it.isNotEmpty() && it != "null" }
-            Rede.carregar(still, Rede.capa(pasta, arte))
-            if (visto) still.alpha = 0.5f
-            quadro.addView(still, FrameLayout.LayoutParams(ui.px(192), ui.px(108)))
-            if (dur > 0 && pos > 0 && !visto) quadro.addView(ui.barra((pos / dur).toFloat(), 192, 5),
-                FrameLayout.LayoutParams(ui.px(192), ui.px(5), Gravity.BOTTOM))
-            conteudo.addView(quadro, ui.lp(ui.px(192), ui.px(108)))
-            val txt = ui.coluna(6)
-            val titulo = e.optString("title").takeIf { it.isNotEmpty() && it != "null" } ?: e.optString("name")
-            txt.addView(ui.linha(12).apply {
-                addView(ui.texto("${i + 1}", 20, 600, Cor.TEXTO3))
-                addView(ui.texto(titulo, 20, 600, if (visto) Cor.TEXTO2 else Cor.TEXTO, 1))
-                if (visto) addView(ui.texto("✓ Visto", 15, 600, Cor.FUNDO).apply {
-                    background = ui.caixa(Cor.CREME, 4); setPadding(ui.px(8), ui.px(3), ui.px(8), ui.px(3))
-                })
-                if (!visto && pos > 5 && dur > 0) addView(ui.texto(falta(pos, dur), 16, 400, Cor.TEXTO2))
-            })
-            val plot = e.optString("plot").takeIf { it.isNotEmpty() && it != "null" }
-            if (plot != null) txt.addView(ui.texto(plot, 16, 400, Cor.TEXTO3, 2, 22))
-            conteudo.addView(txt, ui.lp(0, Ui.WRAP).apply { weight = 1f })
-            linha.addView(conteudo)
-            linha.setOnFocusChangeListener { v, f ->
-                v.background = ui.caixa(if (f) Cor.SUPERFICIE else Cor.FUNDO2, 4)
-                if (visto) still.alpha = if (f) 1f else 0.5f
-            }
-            linha.setOnLongClickListener { marcar(e, !visto); true }
-            lista.addView(linha, ui.lp(Ui.MATCH, Ui.WRAP))
+        val vistos = (0 until l.length()).count { ep(temporada, it).optBoolean("watched") }
+        val tudo = l.length() > 0 && vistos == l.length()
+        val acoes = ui.linha(14)
+        alvo()?.let { (t, i) ->
+            val rot = (if (emAndamento(ep(t, i))) "Continuar T" else "Assistir T") + numT(t) + " E" + numE(t, i)
+            acoes.addView(botao(rot, Icone.PLAY, true) { tocarDaqui(t, i) }.apply { tag = "s-play" })
         }
-        lista.addView(ui.linha(14).apply {
-            val todos = (0 until l.length()).all { l.getJSONObject(it).optBoolean("watched") }
-            addView(ui.botao(if (todos) "Desmarcar a temporada" else "Marcar a temporada como vista") { marcarTemporada(!todos) })
-            addView(ui.texto("Segure OK num episódio para marcar só ele.", 15, 400, Cor.TEXTO3))
-        }, ui.lp().apply { topMargin = ui.px(14) })
+        acoes.addView(botao(if (tudo) "Desmarcar temporada" else "Marcar temporada como vista", Icone.OK, false) { marcarTemporada(!tudo) }
+            .apply { tag = "s-vis" })
+        val conta = when {
+            tudo -> "Temporada ${numT(temporada)} vista"
+            vistos > 0 -> "$vistos de ${l.length()} episódios vistos"
+            else -> ""
+        }
+        if (conta.isNotEmpty()) acoes.addView(ui.texto(conta, 18, 400, Cor.TEXTO2), ui.lp().apply { leftMargin = ui.px(8) })
+        col.addView(acoes, ui.lp().apply { topMargin = ui.px(18) })
+
+        // Temporadas a esquerda (quando ha mais de uma) e episodios.
+        val baixo = ui.linha(32, Gravity.TOP)
+        var temporadaSel: View? = null
+        if (n > 1) {
+            val lista = ui.coluna(4)
+            for (t in 0 until n) {
+                val c = (0 until eps(t).length()).count { ep(t, it).optBoolean("watched") }
+                val total = eps(t).length()
+                val sel = t == temporada
+                val linha = linhaFocavel(if (sel) Cor.PAINEL else 0, ui.px(50), 16).apply { tag = "temp:$t" }
+                val nomeT = ui.texto("Temporada ${numT(t)}", 21, if (sel) 600 else 400, if (sel) Cor.CREME else Cor.TEXTO_LISTA)
+                linha.addView(nomeT, ui.lp(0, Ui.WRAP).apply { weight = 1f })
+                if (c == total && total > 0) linha.addView(Icone(ui, Icone.OK, 18, Cor.TEXTO2, ui.pxf(3.5f / 24 * 18)))
+                else linha.addView(ui.texto(if (c > 0) "$c de $total" else "$total", 17, 400, Cor.TEXTO2))
+                pintarNoFoco(linha, if (sel) Cor.PAINEL else 0)
+                linha.setOnClickListener { temporada = t; montar(); corpo.findViewWithTag<View>("temp:$t")?.requestFocus() }
+                if (sel) temporadaSel = linha
+                lista.addView(linha, ui.lp(Ui.MATCH, ui.px(50)))
+            }
+            baixo.addView(rolagem(lista), ui.lp(ui.px(248), Ui.MATCH))
+        }
+        val listaEps = ui.coluna(0)
+        var inicialEp: View? = null
+        for (i in 0 until l.length()) {
+            val e = ep(temporada, i)
+            val visto = e.optBoolean("watched")
+            val andando = emAndamento(e)
+            val linha = linhaFocavel(0, ui.px(64), 20).apply { tag = e.optString("path") }
+            linha.addView(ui.texto(numE(temporada, i).toString(), 22, 400, Cor.TEXTO2), ui.lp(ui.px(34), Ui.WRAP))
+            val meio = ui.coluna(0)
+            meio.addView(ui.texto(tituloEp(e), 22, 500, if (visto) Cor.TEXTO3 else Cor.TEXTO, 1, 28), ui.lp(Ui.MATCH, Ui.WRAP))
+            texto(e, "plot")?.let { meio.addView(ui.texto(it, 18, 400, Cor.TEXTO2, 1, 24), ui.lp(Ui.MATCH, Ui.WRAP)) }
+            linha.addView(meio, ui.lp(0, Ui.WRAP).apply { weight = 1f; leftMargin = ui.px(18) })
+            if (andando && e.optDouble("duration", 0.0) > 0) {
+                linha.addView(ui.barra((e.optDouble("position") / e.optDouble("duration")).toFloat(), 110, 5),
+                    ui.lp(ui.px(110), ui.px(5)).apply { leftMargin = ui.px(18) })
+            }
+            val info = ui.linha(7)
+            if (visto) info.addView(Icone(ui, Icone.OK, 18, Cor.TEXTO2, ui.pxf(3.5f / 24 * 18)))
+            val infoT = when {
+                andando -> falta(e.optDouble("position"), e.optDouble("duration"))
+                visto -> "Visto"
+                else -> ""
+            }
+            if (infoT.isNotEmpty()) info.addView(ui.texto(infoT, 18, 400, Cor.TEXTO2))
+            linha.addView(info, ui.lp().apply { leftMargin = ui.px(18) })
+            pintarNoFoco(linha, 0)
+            linha.setOnClickListener { tocarDaqui(temporada, i) }
+            linha.setOnLongClickListener { marcar(e, !visto); true }
+            linha.contentDescription = "Episódio ${numE(temporada, i)}, ${tituloEp(e)}" + if (visto) ", visto" else if (andando) ", $infoT" else ""
+            if (i == 0) { inicialEp = linha; primeiroEp = linha }
+            listaEps.addView(linha, ui.lp(Ui.MATCH, Ui.WRAP))
+        }
+        baixo.addView(rolagem(listaEps), ui.lp(0, Ui.MATCH).apply { weight = 1f })
+        col.addView(baixo, ui.lp(Ui.MATCH, 0).apply { weight = 1f; topMargin = ui.px(26) })
+        corpo.addView(col, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+
+        // Setas como no prototipo: da temporada para a direita vai ao episodio,
+        // do episodio para a esquerda volta a temporada escolhida.
+        val ep0 = inicialEp
+        val sel = temporadaSel
+        if (sel != null && ep0 != null) {
+            sel.id = View.generateViewId()
+            ep0.id = View.generateViewId()
+            for (k in 0 until listaEps.childCount) listaEps.getChildAt(k).nextFocusLeftId = sel.id
+            val lista = sel.parent as LinearLayout
+            for (k in 0 until lista.childCount) lista.getChildAt(k).nextFocusRightId = ep0.id
+        }
     }
+
+    private fun rolagem(v: View) = ScrollView(app).apply {
+        isVerticalScrollBarEnabled = false
+        clipToPadding = false
+        setPadding(0, 0, 0, ui.px(48))
+        addView(v)
+    }
+
+    /** Linha de lista focavel: sem anel; com foco fica creme e o texto escuro. */
+    private fun linhaFocavel(fundo: Int, alturaMin: Int, padH: Number) = ui.linha(0).apply {
+        isFocusable = true
+        isClickable = true
+        minimumHeight = alturaMin
+        setPadding(ui.px(padH), ui.px(9), ui.px(padH), ui.px(9))
+        background = if (fundo != 0) ui.caixa(fundo, 4) else null
+    }
+
+    private fun pintarNoFoco(linha: LinearLayout, fundo: Int) {
+        val textos = ArrayList<Pair<TextView, Int>>()
+        val icones = ArrayList<Pair<Icone, Int>>()
+        fun juntar(v: View) {
+            when (v) {
+                is TextView -> textos += v to v.currentTextColor
+                is Icone -> icones += v to v.cor
+                is LinearLayout -> for (k in 0 until v.childCount) juntar(v.getChildAt(k))
+            }
+        }
+        juntar(linha)
+        linha.setOnFocusChangeListener { v, f ->
+            v.background = if (f) ui.caixa(Cor.CREME, 4) else if (fundo != 0) ui.caixa(fundo, 4) else null
+            textos.forEach { (t, c) -> t.setTextColor(if (f) Cor.FUNDO else c) }
+            icones.forEach { (i, c) -> i.cor = if (f) Cor.FUNDO else c }
+        }
+    }
+
+    /** Botao com icone, como os da prancha: 40 de altura, primario vermelho ou cinza. */
+    private fun botao(rotulo: String, icone: String, primario: Boolean, acao: () -> Unit) =
+        ui.focavel(4, acao).apply {
+            val cor = if (primario) 0xFFFFFFFF.toInt() else Cor.TEXTO
+            background = ui.caixa(if (primario) Cor.VERMELHO else Cor.BORDA, 4)
+            addView(ui.linha(8).apply {
+                setPadding(ui.px(15), 0, ui.px(15), 0)
+                addView(Icone(ui, icone, 18, cor, ui.pxf(2f / 24 * 18)))
+                addView(ui.texto(rotulo, 17, 600, cor))
+            }, FrameLayout.LayoutParams(Ui.WRAP, ui.px(40)))
+        }
 
     private fun marcar(e: JSONObject, on: Boolean) {
         app.lifecycleScope.launch {
@@ -177,23 +260,20 @@ class TelaSerie(app: NativoActivity, private val pasta: String, private val epis
     }
 
     /** Toca o episodio e deixa os seguintes (inclusive da proxima temporada) na fila. */
-    private fun tocarDaqui(i: Int) {
-        val todos = ArrayList<Pair<JSONObject, String>>()
-        for (t in temporada until temporadas().length()) {
-            val l = eps(t)
-            for (k in (if (t == temporada) i else 0) until l.length()) todos += l.getJSONObject(k) to temporadas().getJSONObject(t).optString("nome")
+    private fun tocarDaqui(t0: Int, i: Int) {
+        val todos = ArrayList<Pair<JSONObject, Int>>()
+        for (t in t0 until temporadas().length()) {
+            for (k in (if (t == t0) i else 0) until eps(t).length()) todos += ep(t, k) to t
             if (todos.size > 7) break
         }
-        val capa = dados.optString("poster").takeIf { it.isNotEmpty() && it != "null" }?.let { if (it.contains('/')) it else "$pasta/$it" }
-        val midias = todos.take(7).map { (e, nomeT) ->
-            val sub = e.optString("subtitle").takeIf { it.isNotEmpty() && it != "null" }
-            Midia(e.optString("path"), e.optString("path"),
-                e.optString("title").takeIf { it.isNotEmpty() && it != "null" } ?: e.optString("name"),
-                "${nome()} · $nomeT", sub, capa)
+        if (todos.isEmpty()) return
+        val nome = texto(dados, "title") ?: dados.optString("name")
+        val capa = texto(dados, "poster")?.let { if (it.contains('/')) it else "$pasta/$it" }
+        val midias = todos.take(7).map { (e, t) ->
+            Midia(e.optString("path"), e.optString("path"), tituloEp(e), "$nome · Temporada ${numT(t)}", texto(e, "subtitle"), capa)
         }
         val primeiro = todos.first().first
         val pos = if (primeiro.optBoolean("watched")) 0L else primeiro.optDouble("position", 0.0).toLong()
         app.lifecycleScope.launch { tocar(app, midias, pos) }
     }
-
 }

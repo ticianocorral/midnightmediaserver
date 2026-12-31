@@ -32,5 +32,8 @@ def test_app_nativo_instala_ao_lado_do_antigo():
 
 
 def test_app_nativo_nao_busca_imagens_fora_da_rede():
-    kt = (RAIZ.parent / "nativo" / "java" / "com" / "mediaserver" / "tv" / "nativo" / "TelaFicha.kt").read_text(encoding="utf-8")
-    assert 'thumb.startsWith("http") -> null' in kt
+    # Imagens so do servidor da casa (Rede.imagem): nada de foto do TMDB/da internet,
+    # que numa TV fraca pesava o Wi-Fi. Nenhum fonte do app nativo monta URL http.
+    pasta = RAIZ.parent / "nativo" / "java" / "com" / "mediaserver" / "tv" / "nativo"
+    for kt in pasta.glob("*.kt"):
+        assert '"https://' not in kt.read_text(encoding="utf-8"), kt.name

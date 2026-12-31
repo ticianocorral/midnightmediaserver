@@ -2,7 +2,11 @@ package com.mediaserver.tv.nativo
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -26,6 +30,8 @@ abstract class Tela(val app: NativoActivity) {
     open fun recarregar() {}
     /** true = a tela tratou o Voltar sozinha. */
     open fun voltar(): Boolean = false
+    /** Tecla antes de chegar as views; true = consumida (a espera usa). */
+    open fun tecla(e: KeyEvent): Boolean = false
 }
 
 /**
@@ -38,6 +44,25 @@ class NativoActivity : AppCompatActivity() {
     private lateinit var raiz: FrameLayout
     private val pilha = ArrayList<Tela>()
     private var noPlayer = false
+    private var fimPendente: String? = null
+    private var ultimaTecla = SystemClock.uptimeMillis()
+    private val vigia = Handler(Looper.getMainLooper())
+
+    /** Um minuto sem tecla, fora da escolha de perfil e do pareamento: entra a espera. */
+    private val ocioso = object : Runnable {
+        override fun run() {
+            val t = pilha.lastOrNull()
+            if (!noPlayer && SystemClock.uptimeMillis() - ultimaTecla > 60_000 &&
+                (t is TelaCasa || t is TelaFicha || t is TelaSerie || t is TelaFim)) abrir(TelaStandby(this@NativoActivity))
+            vigia.postDelayed(this, 5_000)
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        ultimaTecla = SystemClock.uptimeMillis()
+        if (pilha.lastOrNull()?.tecla(event) == true) return true
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -106,6 +131,11 @@ class NativoActivity : AppCompatActivity() {
     /** Tamanho e cor da legenda escolhidos no player valem para o proximo filme. */
     private val player = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         r.data?.let { d ->
+            val pos = d.getLongExtra(PlayerActivity.EXTRA_POSICAO, 0L)
+            val dur = d.getLongExtra(PlayerActivity.EXTRA_DURACAO, 0L)
+            val atual = d.getStringExtra(PlayerActivity.EXTRA_ATUAL).orEmpty()
+            // Viu ate o fim (mesma regra do "assistido": passou de 95%).
+            fimPendente = if (dur > 0 && pos * 100 > dur * 95 && atual.isNotEmpty()) atual else null
             getSharedPreferences("player", 0).edit()
                 .putInt("leg_tam", d.getIntExtra(PlayerActivity.EXTRA_LEG_TAM, 1))
                 .putInt("leg_cor", d.getIntExtra(PlayerActivity.EXTRA_LEG_COR, 1))
@@ -130,11 +160,24 @@ class NativoActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        ultimaTecla = SystemClock.uptimeMillis()
+        vigia.removeCallbacks(ocioso)
+        vigia.postDelayed(ocioso, 5_000)
         if (noPlayer) {
             noPlayer = false
             // O player grava o progresso numa thread ao sair: espera ela chegar ao servidor.
-            lifecycleScope.launch { delay(700); pilha.lastOrNull()?.recarregar() }
+            lifecycleScope.launch {
+                delay(700)
+                val fim = fimPendente
+                fimPendente = null
+                if (fim != null) abrir(TelaFim(this@NativoActivity, fim)) else pilha.lastOrNull()?.recarregar()
+            }
         }
+    }
+
+    override fun onPause() {
+        vigia.removeCallbacks(ocioso)
+        super.onPause()
     }
 
     fun trocarServidor() {
@@ -147,16 +190,17 @@ class NativoActivity : AppCompatActivity() {
 
 /** Servidor nao respondeu. */
 class TelaErro(app: NativoActivity) : Tela(app) {
-    override val view: View = ui.coluna(18).apply {
+    private val tentar = ui.botao("Tentar de novo", true) { app.lifecycleScope.launch { app.decidir() } }
+    override val view: View = Ajustar(ui, ui.coluna(18).apply {
         gravity = Gravity.CENTER
         addView(Logo(ui, 60))
         addView(ui.texto("Não deu para falar com o servidor", 34, 600, Cor.CREME))
         addView(ui.texto("Confira se o computador está ligado e na mesma rede.", 20, 400, Cor.TEXTO2))
         addView(ui.linha(16).apply {
-            addView(ui.botao("Tentar de novo", true) { app.lifecycleScope.launch { app.decidir() } })
+            addView(tentar)
             addView(ui.botao("Trocar de servidor") { app.trocarServidor() })
         })
-    }
+    })
 
-    override fun aoMostrar() { (view as ViewGroup).getChildAt(3).let { (it as ViewGroup).getChildAt(0).requestFocus() } }
+    override fun aoMostrar() { tentar.requestFocus() }
 }

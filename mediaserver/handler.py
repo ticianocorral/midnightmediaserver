@@ -2920,6 +2920,7 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
         "/api/search": "_get_api_search",
         "/api/all-movies": "_get_api_all_movies",
         "/api/all-shows": "_get_api_all_shows",
+        "/api/tv/catalogo": "_get_api_tv_catalogo",
         "/api/stream": "_get_api_stream",
         "/api/prepared": "_get_api_prepared",
         "/api/prepare-status": "_get_api_prepare_status",

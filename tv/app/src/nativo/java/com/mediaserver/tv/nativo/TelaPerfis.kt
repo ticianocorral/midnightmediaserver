@@ -3,6 +3,7 @@ package com.mediaserver.tv.nativo
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.ImageView
@@ -25,15 +26,16 @@ class TelaPerfis(app: NativoActivity) : Tela(app) {
     private val msg = ui.texto("", 20, 400, 0xFFFF8A80.toInt())
     private val raiz = FrameLayout(app)
     private var pin: FrameLayout? = null
+    private val principal = ui.coluna(0)
 
     override val view: View = raiz.apply {
-        addView(ui.coluna(0).apply {
+        addView(principal.apply {
             gravity = Gravity.CENTER_HORIZONTAL
             addView(Logo(ui, 60))
             addView(ui.texto("Quem está assistindo?", 40, 600, Cor.CREME).apply { setPadding(0, ui.px(44), 0, ui.px(44)) })
             addView(grade)
             addView(msg.apply { setPadding(0, ui.px(28), 0, 0) })
-        }, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
+        }.let { Ajustar(ui, it) }, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
     }
 
     override fun aoMostrar() = carregar()
@@ -47,13 +49,23 @@ class TelaPerfis(app: NativoActivity) : Tela(app) {
             for (i in 0 until lista.length()) {
                 val p = lista.getJSONObject(i)
                 val item = ui.coluna(18).apply { gravity = Gravity.CENTER_HORIZONTAL }
-                val quadro = ui.focavel(6) { escolher(p) }.apply {
+                val quadro = ui.focavel(4, { escolher(p) }, afastar = 4f, larg = 5f).apply {
                     addView(ImageView(app).apply { setImageResource(avatarRes(p.optString("avatar"))); ui.arredondar(this, 4) },
                         FrameLayout.LayoutParams(ui.px(180), ui.px(180)))
-                    contentDescription = p.optString("name")
+                    if (p.optBoolean("hasPin")) {
+                        // Selo do PIN no canto, como no site.
+                        addView(FrameLayout(app).apply {
+                            background = ui.caixa(0xD90E0E10.toInt(), 4)
+                            addView(ImageView(app).apply { setImageResource(R.drawable.cadeado) },
+                                FrameLayout.LayoutParams(ui.px(22), ui.px(22), Gravity.CENTER))
+                        }, FrameLayout.LayoutParams(ui.px(38), ui.px(38), Gravity.END or Gravity.BOTTOM).apply {
+                            setMargins(0, 0, ui.px(8), ui.px(8))
+                        })
+                    }
+                    contentDescription = p.optString("name") + if (p.optBoolean("hasPin")) ", com PIN" else ""
                 }
-                item.addView(quadro)
-                item.addView(ui.texto(p.optString("name"), 24, 600))
+                item.addView(quadro, ui.lp())
+                item.addView(ui.texto(p.optString("name"), 24, 600).apply { gravity = Gravity.CENTER_HORIZONTAL; maxWidth = ui.px(180) }, ui.lp())
                 grade.addView(item)
             }
             grade.getChildAt(0)?.let { (it as LinearLayout).getChildAt(0).requestFocus() }
@@ -101,14 +113,14 @@ class TelaPerfis(app: NativoActivity) : Tela(app) {
         }
         val camada = FrameLayout(app).apply {
             tag = aviso
-            setBackgroundColor(0xF00E0E10.toInt())
+            setBackgroundColor(0xFC0E0E10.toInt())
             isClickable = true
             addView(ui.coluna(18).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                addView(ui.texto("PIN de ${p.optString("name")}", 32, 600, Cor.CREME))
-                addView(pontos)
-                addView(teclado)
-                addView(aviso)
+                addView(ui.texto("PIN de ${p.optString("name")}", 32, 600, Cor.CREME), ui.lp())
+                addView(pontos, ui.lp())
+                addView(teclado, ui.lp())
+                addView(aviso, ui.lp())
             }, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
             isFocusableInTouchMode = false
             setOnKeyListener { _, code, ev ->
@@ -117,6 +129,20 @@ class TelaPerfis(app: NativoActivity) : Tela(app) {
                 } else false
             }
         }
+        // Caminho fixo das setas entre as teclas (grade 3 x 4, o vazio fica de fora).
+        val teclas = (0 until teclado.childCount).map { teclado.getChildAt(it) }
+        teclas.forEach { if (it.isFocusable) it.id = View.generateViewId() }
+        fun em(l: Int, c: Int): View? = if (l in 0..3 && c in 0..2) teclas[l * 3 + c].takeIf { it.isFocusable } else null
+        for (l in 0..3) for (c in 0..2) {
+            val v = em(l, c) ?: continue
+            v.nextFocusLeftId = (em(l, c - 1) ?: v).id
+            v.nextFocusRightId = (em(l, c + 1) ?: v).id
+            v.nextFocusUpId = (em(l - 1, c) ?: em(l - 1, c + 1) ?: v).id
+            v.nextFocusDownId = (em(l + 1, c) ?: em(l + 1, c + 1) ?: v).id
+        }
+        // Os avatares continuam atras do teclado: sem isto as setas pulavam para eles
+        // (e o 4 e o 6 ficavam inalcancaveis).
+        principal.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         raiz.addView(camada, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         pin = camada
         teclado.getChildAt(0).requestFocus()
@@ -131,6 +157,7 @@ class TelaPerfis(app: NativoActivity) : Tela(app) {
     private fun fecharPin() {
         pin?.let { raiz.removeView(it) }
         pin = null
+        principal.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
     }
 
     override fun voltar(): Boolean {

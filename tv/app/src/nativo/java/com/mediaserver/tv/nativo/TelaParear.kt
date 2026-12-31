@@ -25,29 +25,30 @@ class TelaParear(app: NativoActivity) : Tela(app) {
     private val codigo = ui.texto("······", 64, 600, Cor.CREME).apply { letterSpacing = 0.18f }
     private val estado = ui.texto("Pedindo um código ao servidor…", 18, 400, Cor.TEXTO3)
     private var tarefa: Job? = null
+    private val trocar = ui.botao("Trocar de servidor") { app.trocarServidor() }
 
     override val view: View = FrameLayout(app).apply {
         val col = ui.coluna(0).apply { gravity = Gravity.CENTER_HORIZONTAL }
-        col.addView(Logo(ui, 50))
-        col.addView(ui.texto("Ligar esta TV ao seu servidor", 38, 600, Cor.CREME).apply { setPadding(0, ui.px(40), 0, ui.px(36)) })
+        // Cada item com a propria largura (WRAP): o padrao da coluna e ocupar a largura
+        // dela toda, e com o botao como unico item WRAP a tela encolhia para a largura dele.
+        col.addView(Logo(ui, 50), ui.lp())
+        col.addView(ui.texto("Ligar esta TV ao seu servidor", 38, 600, Cor.CREME).apply { setPadding(0, ui.px(40), 0, ui.px(36)) }, ui.lp())
         col.addView(ui.linha(56, Gravity.TOP).apply {
             addView(qr, ui.lp(ui.px(240), ui.px(240)))
             addView(ui.coluna(10).apply {
-                addView(ui.texto("No celular ou no computador, entrando como administrador, abra", 20, 400, Cor.TEXTO2, 2).apply { maxWidth = ui.px(520) })
-                addView(endereco)
-                addView(ui.texto("e digite o código:", 20, 400, Cor.TEXTO2).apply { setPadding(0, ui.px(12), 0, 0) })
-                addView(codigo)
-                addView(estado)
-            })
-        })
-        col.addView(ui.botao("Trocar de servidor") { app.trocarServidor() }.apply {
-            (this as View).id = View.generateViewId()
-        }, ui.lp().apply { topMargin = ui.px(40) })
-        addView(col, FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER))
+                addView(ui.texto("No site do servidor, entrando como administrador (no computador ou no celular), abra", 20, 400, Cor.TEXTO2, 2).apply { maxWidth = ui.px(520) }, ui.lp())
+                addView(endereco, ui.lp())
+                addView(ui.texto("e digite o código abaixo. Ou aponte a câmera do celular para o QR.", 20, 400, Cor.TEXTO2, 2).apply { maxWidth = ui.px(520); setPadding(0, ui.px(12), 0, 0) }, ui.lp())
+                addView(codigo, ui.lp())
+                addView(estado, ui.lp())
+            }, ui.lp())
+        }, ui.lp())
+        col.addView(trocar, ui.lp().apply { topMargin = ui.px(40) })
+        addView(Ajustar(ui, col), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
     }
 
     override fun aoMostrar() {
-        view.findFocus() ?: (view as FrameLayout).getChildAt(0).let { (it as android.view.ViewGroup).getChildAt(3).requestFocus() }
+        trocar.requestFocus()
         pedir()
     }
 

@@ -54,5 +54,6 @@ suspend fun tocar(app: NativoActivity, lista: List<Midia>, posicao: Long) {
         .putExtra(PlayerActivity.EXTRA_FILA, fila.toString())
         .putExtra(PlayerActivity.EXTRA_LEG_TAM, prefs.getInt("leg_tam", 1))
         .putExtra(PlayerActivity.EXTRA_LEG_COR, prefs.getInt("leg_cor", 1))
+        .putExtra(PlayerActivity.EXTRA_SAIR_NO_FIM, true)
         .putExtra(PlayerActivity.EXTRA_COOKIE, Rede.cabecalhoCookie()))
 }

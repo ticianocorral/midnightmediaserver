@@ -32,6 +32,7 @@ object Cor {
     const val TEXTO = 0xFFF2ECDC.toInt()
     const val TEXTO2 = 0xFFBDB6A8.toInt()
     const val TEXTO3 = 0xFFA8A296.toInt()
+    const val TEXTO_LISTA = 0xFFD8D0BD.toInt()
     const val VERMELHO = 0xFFF02828.toInt()
     const val LED = 0xFFFF2A2A.toInt()
     const val LED_APAGADO = 0xFF3D0F12.toInt()
@@ -89,11 +90,14 @@ class Ui(val ctx: Context) {
         addState(intArrayOf(), ColorDrawable(0))
     }
 
-    /** Quadro focavel: anel por cima do conteudo, clique = OK do controle. */
-    fun focavel(raio: Number = 4, acao: (() -> Unit)? = null): FrameLayout = FrameLayout(ctx).apply {
+    fun focavel(raio: Number, acao: () -> Unit): FrameLayout = focavel(raio, acao, 3f, 4f)
+
+    /** Quadro focavel: anel creme por fora (offset 3, como no prototipo), clique = OK do controle. */
+    fun focavel(raio: Number = 4, acao: (() -> Unit)? = null, afastar: Float = 3f, larg: Float = 4f): FrameLayout = FrameLayout(ctx).apply {
         isFocusable = true
         isClickable = true
-        foreground = anel(raio)
+        foreground = AnelFora(this@Ui, raio.toFloat(), afastar, larg)
+        naoCortar(this)
         if (acao != null) setOnClickListener { acao() }
     }
 
