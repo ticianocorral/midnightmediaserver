@@ -1,6 +1,8 @@
 """Servidor real (handler do app) numa porta livre: permissoes, cabecalhos e rotas."""
 import gzip
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 import pytest
@@ -136,3 +138,28 @@ def test_tv_boot_e_carimbado_e_repassa_o_carimbo_aos_arquivos_da_tv(admin):
     assert m, "tv-boot.js sem carimbo de versao"
     boot = admin.get("/static/tv-boot.js?v=%s" % m.group(1)).raw.decode()
     assert "_tvUrl(" in boot and "document.currentScript" in boot
+
+
+@pytest.mark.parametrize("do_rclone, esperado", [(401, 502), (403, 502), (404, 502), (416, 416), (200, 200)])
+def test_erro_do_rclone_nao_vira_video_com_200(admin, do_rclone, esperado):
+    class Rclone(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(do_rclone)
+            self.send_header("Content-Length", "5")
+            self.end_headers()
+            self.wfile.write(b"corpo")
+
+        def log_message(self, *a):
+            pass
+
+    falso = HTTPServer(("localhost", 0), Rclone)
+    threading.Thread(target=falso.serve_forever, daemon=True).start()
+    try:
+        with mock.patch.object(handler, "RCLONE_SERVE_PORT", falso.server_port), \
+                mock.patch.object(handler, "_rc_remote", return_value="nuvem:filme.mp4"):
+            r = admin.get("/api/stream?path=%2Ffilme.mp4")
+    finally:
+        falso.shutdown()
+        falso.server_close()
+    assert r.status == esperado
+    assert (r.raw == b"corpo") == (esperado == 200)

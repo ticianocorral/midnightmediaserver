@@ -1036,6 +1036,17 @@ def _numero_episodio(nome_arquivo, temporada_nome):
     return None
 
 
+def _ordem_episodio(nome_arquivo, temporada_nome):
+    """Ordena pelo número do episódio, não pelo nome: em ordem alfabética o
+    10 vem antes do 9, e nomes fora do padrão se misturam. Sem número claro,
+    o episódio vai para o fim, em ordem natural de nome."""
+    import re
+    num = _numero_episodio(nome_arquivo, temporada_nome)
+    natural = [int(p) if i % 2 else p.casefold()
+               for i, p in enumerate(re.split(r"([0-9]+)", nome_arquivo))]
+    return (num is None, num or (0, 0), natural)
+
+
 def _temporada_do_arquivo(nome_arquivo, pasta_nome, pasta_eh_temporada):
     """Nome da temporada de um episódio: a pasta dele, se for temporada;
     senão deduz de S01E02 / 1x02 / "Season 1" no nome do arquivo."""
@@ -1174,6 +1185,8 @@ def cached_serie(serie_path, so_infantil=False):
                 "duration": (prog["duration_seconds"] if prog else 0),
                 "watched": bool(prog) and prog["position_seconds"] <= 0,
             })
+        for nome_t, eps in grupos.items():
+            eps.sort(key=lambda e, t=nome_t: _ordem_episodio(e["name"], t))
         temporadas = [{"nome": n, "episodios": e} for n, e in grupos.items()]
         temporadas.sort(key=lambda x: _ordem_temporada(x["nome"]))
         poster = _art("poster")

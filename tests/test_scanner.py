@@ -246,6 +246,24 @@ def test_nfo_da_nuvem_e_lido_pela_pasta_com_filtro_em_nfc():
     assert not args[-1].endswith(".nfo")
 
 
+def test_episodios_em_ordem_numerica_mesmo_com_nomes_misturados(tmp_path, home):
+    from mediaserver import queries
+    raiz = tmp_path / "HDordem" / "Media Server"
+    s01 = raiz / "tv shows" / "Fora de Ordem" / "S01"
+    for n in range(1, 10):
+        _arq(s01 / f"Serie Episódio {n}.mp4")
+    for n in range(10, 53):
+        _arq(s01 / f"Serie 1x{n} 1ª Temporada - Episódio {n}.mp4")
+    _arq(s01 / "Bastidores.mp4")
+    src, err = sources.add_source("HDordem", str(raiz.parent))
+    assert not err, err
+    scanner.scan_all()
+    caminho = next(s["path"] for s in queries.cached_series_list() if s["name"] == "Fora de Ordem")
+    eps = queries.cached_serie(caminho)["temporadas"][0]["episodios"]
+    assert [queries._numero_episodio(e["name"], "S01") for e in eps[:-1]] == [(1, n) for n in range(1, 53)]
+    assert eps[-1]["name"] == "Bastidores.mp4"
+
+
 def test_pasta_kids_vira_infantil_e_some_dos_outros(tmp_path, home):
     from mediaserver import queries
     raiz = tmp_path / "HD2" / "Media Server"

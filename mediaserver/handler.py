@@ -1490,6 +1490,11 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
     def _stream_video_direct(self, path):
         """Stream video directly via rclone HTTP serve, proxying through same server.
         Uses http.client + shutil.copyfileobj for zero-buffer streaming."""
+        try:
+            _rc_remote(path)      # sem nuvem ou com '..': nem fala com o rclone
+        except CaminhoInvalido:
+            self._send_error("File not found", 404)
+            return
         safe_path = urllib.parse.quote(_serve_path(path), safe="/")
         range_header = self.headers.get("Range")
         mime = self._guess_mime(path)
@@ -1507,8 +1512,17 @@ class MediaServerHandler(SistemaRotas, AdminRotas, CacheRotas, CatalogoRotas, Mi
             cl = resp.getheader("Content-Length")
             cr = resp.getheader("Content-Range")
 
-            # Se rclone devolveu erro, não repassa o body — retorna erro limpo
-            if status in (404, 500, 502, 503):
+            # Pulo para alem do fim do arquivo: o player precisa saber que foi isso
+            if status == 416:
+                resp.read()
+                resp.close()
+                conn.close()
+                self._send_error("Range not satisfiable", 416)
+                return
+
+            # Qualquer outra resposta que nao seja o arquivo (401 de senha, 404,
+            # 5xx...) vira erro limpo: repassada, sairia como video com status 200
+            if status not in (200, 206):
                 resp.read()
                 resp.close()
                 conn.close()
