@@ -450,8 +450,14 @@
   }
 
   function playFromInfo(videoPath, movieName, subtitlePath, resumePosition) {
+    // A chave do progresso é a da ficha (a mesma que o "Já assisti" e o
+    // /api/progress usam). Filme solto (ex.: kids/movies/Klaus.mp4) tem o
+    // próprio arquivo como chave — sem isso o player gravava na pasta
+    // kids/movies, e nem o selo de assistido nem o Continuar Assistindo
+    // achavam o progresso. closeMovieInfo zera currentMovieFolder: lê antes.
+    const chave = currentMovieFolder || undefined;
     closeMovieInfo();
-    playMovie(videoPath, movieName, subtitlePath, resumePosition);
+    playMovie(videoPath, movieName, subtitlePath, resumePosition, chave);
   }
 
   // Close movie info on Escape

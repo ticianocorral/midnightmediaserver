@@ -591,7 +591,11 @@
     // outro sem voltar para a página.
     const fila = await _tvMontarFila(filePath, assinada);
     window.MediaServerTV.play(JSON.stringify({
-      path: filePath,
+      // "path" é a CHAVE do progresso, não o arquivo: o player nativo a
+      // devolve (tvPlaybackEnded) e grava o progresso com ela. Filme em
+      // pasta tem a pasta como chave; mandar o arquivo gravava numa linha
+      // que a ficha nunca lia. Episódio e filme solto: é o próprio arquivo.
+      path: _currentPlayFolder || filePath,
       fila: fila,
       url: assinada('/api/stream', filePath, tokens.t),
       legenda: (subtitlePath && tokens.sub)
@@ -1057,7 +1061,7 @@
     if (currentVideoPath) {
       const movieTitle = document.getElementById('playerMovieName');
       const name = movieTitle.textContent;
-      playMovie(currentVideoPath, name, currentSubtitlePath);
+      playMovie(currentVideoPath, name, currentSubtitlePath, null, _currentPlayFolder || undefined);
     }
   }
 
