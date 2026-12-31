@@ -76,3 +76,12 @@ def test_nome_da_tv_e_escapado_na_pagina(admin, servidor):
     _, pedido = _pedir(servidor, "<script>x</script>")
     html = admin.get("/tv?c=" + pedido["codigo"], headers={"Accept": "text/html"}).raw.decode()
     assert "<script>x" not in html and "&lt;script&gt;" in html
+
+
+def test_login_e_perfil_pelo_qr_voltam_para_a_pagina_da_tv(servidor):
+    # Celular sem sessao abre o QR: ve o login, e depois dele volta a /tv com o codigo.
+    anonimo = Cliente(*servidor)
+    html = anonimo.get("/tv?c=ABCDEF", headers={"Accept": "text/html"}).raw.decode()
+    assert "pathname === '/tv'" in html
+    from mediaserver.templates import _profiles_page
+    assert "pathname === '/tv'" in _profiles_page()

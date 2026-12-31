@@ -174,7 +174,8 @@ __FONTE__
         show('Tudo certo, entrando...', 'ok');
         // Preserva a query: o app de TV entra por /?tv=1 e sem isto o
         // login o devolveria em modo normal, sem navegacao por controle.
-        window.location.replace('/' + window.location.search);
+        // Quem chegou pela pagina de liberar a TV (QR da TV) volta para ela, com o codigo.
+        window.location.replace((window.location.pathname === '/tv' ? '/tv' : '/') + window.location.search);
         return;
       }
       show(data.error || 'Nao foi possivel entrar.', 'err');
@@ -286,7 +287,8 @@ _PROFILES_JS = """
   }
   function el(tag, cls, texto) { var e = document.createElement(tag); if (cls) e.className = cls; if (texto != null) e.textContent = texto; return e; }
   function avatarUrl(id) { return '/static/avatars/' + id + '.svg'; }
-  function entrar() { window.location.replace('/'); }
+  // Depois do login vindo do QR da TV o perfil e escolhido em /tv: volta para la, com o codigo.
+  function entrar() { window.location.replace(window.location.pathname === '/tv' ? '/tv' + window.location.search : '/'); }
 
   function aplicar(d) {
     estado.perfis = d.profiles || []; estado.me = d.me; estado.podeGerenciar = !!d.canManage;
