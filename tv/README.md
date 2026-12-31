@@ -4,21 +4,14 @@ App para abrir o Midnight Media Server na TV com o controle remoto.
 
 ## Como funciona
 
-A interface **é a própria web do Midnight Media Server**, carregada numa WebView com
-`?tv=1` — o modo que torna tudo navegável pelas setas do controle. Reconstruir
-as telas em Kotlin criaria uma segunda interface para manter; assim a TV herda
-cada novidade da web (coleções, séries) sem nenhum trabalho aqui.
-
-A única coisa que não acontece na WebView é tocar o filme. O Chromium que a
-WebView usa não é confiável com MKV e faixas AC3/DTS, que é o grosso do acervo,
-então a página chama `MediaServerTV.play()` e quem assume é o **ExoPlayer**, que
-decodifica por hardware. A URL vai assinada pelo mesmo token do Chromecast, então
-o player nativo busca os bytes sozinho — o app nunca lida com sessão nem senha.
+As telas são nativas, em Kotlin, feitas para as setas do controle. O acervo do perfil
+vem de uma vez só (`/api/tv/catalogo`), para pesar pouco no Wi-Fi da TV. Quem toca o
+filme é o **ExoPlayer**, que decodifica por hardware MKV e faixas AC3/DTS.
 
 ```
-SetupActivity   varre a rede atrás de /api/auth/status, ou aceita o IP digitado
-MainActivity    WebView em http://<ip>:9187/?tv=1  +  ponte MediaServerTV
-PlayerActivity  ExoPlayer com a URL assinada, devolve a posição ao sair
+nativo/NativoActivity   as telas: perfis, início, ficha, série, fim, standby
+SetupActivity           acha o servidor na rede (Bonjour, depois varredura) ou aceita o IP digitado
+PlayerActivity          ExoPlayer com a URL assinada; grava o progresso no servidor
 ```
 
 ### O player
@@ -29,13 +22,12 @@ PlayerActivity  ExoPlayer com a URL assinada, devolve a posição ao sair
 - **Próximo episódio:** em série, nos últimos 20 segundos aparece o cartão "Próximo
   episódio" com a contagem e os botões **Assistir agora** e **Cancelar**. Ao acabar, o
   seguinte começa sozinho (a tecla de próxima faixa do controle também pula). O app
-  recebe até 6 episódios seguintes já assinados, então emenda sem voltar para a página,
-  e o progresso de cada episódio é gravado ao sair.
+  recebe até 6 episódios seguintes já assinados, então emenda sem voltar para a lista,
+  e o progresso de cada episódio é gravado enquanto toca e ao sair.
 - **Legenda:** o botão **Legenda** (ou `MENU` / `CC` no controle) abre um menu com
   liga/desliga, **tamanho** (Pequena, Média, Grande, Extra grande) e **cor**
   (Amarelo, Branco). O filme pausa enquanto o menu está aberto e mostra uma
-  legenda de exemplo. As opções são as mesmas da página, e a escolha volta para
-  ela ao sair do filme.
+  legenda de exemplo.
 
 ## Compilar
 
@@ -54,38 +46,17 @@ build") e a depuração por rede. Então, no computador:
 
 ```bash
 adb connect <ip-da-tv>:5555
-adb install -r app/build/outputs/apk/web/debug/app-web-debug.apk
+gradle :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## Duas versões do app
-
-O projeto gera dois apps, que podem ficar instalados juntos na mesma TV:
-
-| Versão | Pacote | O que é |
-| --- | --- | --- |
-| `web` | `com.mediaserver.tv` | O app de sempre: o site dentro de uma WebView. |
-| `nativo` | `com.mediaserver.tv.nativo` | Telas feitas para o controle remoto, em Kotlin. Aparece como "Midnight (nativo)". |
-
-As duas usam o mesmo player e a mesma busca do servidor na rede. Para gerar e
-instalar a nativa:
-
-```bash
-gradle :app:assembleNativoDebug
-adb install -r app/build/outputs/apk/nativo/debug/app-nativo-debug.apk
-```
-
-Na primeira vez, o app nativo mostra um código de 6 letras e um QR. Um
-administrador abre `http://<ip-do-servidor>:9187/tv` no celular ou no
-computador, já logado, e libera a TV com esse código. Ninguém digita senha no
-controle: a TV recebe a sessão da conta e cada pessoa escolhe o próprio perfil
-(com o PIN, se tiver).
+O app antigo, que abria o site numa WebView (`com.mediaserver.tv`), saiu do projeto.
+Se ele ainda estiver na TV, pode ser desinstalado por lá.
 
 ## Primeiro uso
 
-O app varre a rede e lista os Midnight Media Server que achar; escolha o seu. Depois
-aparece a tela de login normal — usuário e senha, uma vez só. O cookie vale 90
-dias e é gravado em disco (`CookieManager.flush()` no `onPause`), então não é
-preciso repetir a cada abertura.
-
-Se o IP do computador mudar, abra o app e ele não conectará: apague os dados do
-app na TV, ou use a tela de endereço manual.
+O app procura os Midnight Media Server da rede; escolha o seu. Depois ele mostra um
+código de 6 letras e um QR. Um administrador abre `http://<ip-do-servidor>:9187/tv` no
+celular ou no computador, já logado, e libera a TV com esse código. Ninguém digita
+senha no controle: a TV recebe a sessão da conta e cada pessoa escolhe o próprio perfil
+(com o PIN, se tiver).

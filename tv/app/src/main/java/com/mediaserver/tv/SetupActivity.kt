@@ -72,7 +72,7 @@ class SetupActivity : AppCompatActivity() {
                 return@launch
             }
             Servidor.salvar(this@SetupActivity, base, Servidor.identificar(base))
-            // A tela inicial de cada versao do app (WebView ou nativa): quem abriu esta tela.
+            // Volta para a tela inicial do app.
             packageManager.getLaunchIntentForPackage(packageName)?.let { startActivity(it) }
             finish()
         }

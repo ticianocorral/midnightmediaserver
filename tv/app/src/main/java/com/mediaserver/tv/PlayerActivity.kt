@@ -11,7 +11,6 @@ import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
-import android.webkit.CookieManager
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ImageView
@@ -42,9 +41,9 @@ import java.net.URL
 /**
  * O filme em si, no ExoPlayer.
  *
- * A URL ja chega assinada pela pagina (mesmo token do Chromecast), entao aqui
- * nao ha cookie nem sessao: e so tocar. Ao sair devolvemos posicao e duracao,
- * que a MainActivity entrega de volta para a pagina gravar o progresso.
+ * A URL ja chega assinada (mesmo token do Chromecast). O progresso e gravado
+ * daqui mesmo, com o cookie que vem no intent; ao sair devolvemos posicao e
+ * duracao para a NativoActivity.
  *
  * Por cima do video ficam a capa e o nome do que esta tocando e o botao
  * Legenda (tamanho, cor e liga/desliga), que aparecem junto com os controles.
@@ -131,7 +130,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
-     * POST /api/progress com o cookie da sessao da WebView — e o perfil dela
+     * POST /api/progress com o cookie da sessao do app — e o perfil dela
      * (cada perfil tem o seu progresso). Mesmas regras do _saveProgress da
      * pagina: ignora os primeiros 5 s; passou de 95% = assistido (posicao 0).
      * Thread propria: no onStop a Activity pode morrer logo em seguida.
@@ -146,9 +145,7 @@ class PlayerActivity : AppCompatActivity() {
             .toString()
         val base = fila.firstOrNull()?.url?.let { Uri.parse(it) } ?: return
         val origem = "${base.scheme}://${base.encodedAuthority}"
-        // App nativo: a sessao vem no intent (ele nao usa a WebView). App web: a da WebView.
-        val cookie = intent.getStringExtra(EXTRA_COOKIE)?.takeIf { it.isNotEmpty() }
-            ?: CookieManager.getInstance().getCookie(origem) ?: return
+        val cookie = intent.getStringExtra(EXTRA_COOKIE)?.takeIf { it.isNotEmpty() } ?: return
         Thread {
             try {
                 (URL("$origem/api/progress").openConnection() as java.net.HttpURLConnection).run {
